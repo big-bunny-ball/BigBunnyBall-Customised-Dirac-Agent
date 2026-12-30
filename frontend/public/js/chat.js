@@ -268,7 +268,7 @@ export function initChat(app) {
 						: fileName && FILE_TOOLS.has(item.name ?? "")
 							? fileIcon(fileName, { className: "tree-icon" })
 							: (item.name ?? "").startsWith("mcp_")
-								? icon("gear")
+								? icon("hammer")
 								: icon(info.icon)
 					// The chevron unfolds the card; the rest of the banner opens the file in the preview.
 					const chevron = icon("chevronRight", "chev")

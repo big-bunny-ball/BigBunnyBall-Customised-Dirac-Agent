@@ -1350,7 +1350,7 @@ html[data-theme="zed"] .messages {
 /* Tool banner text uses the Run Command label face, one step larger. */
 .msg.tool-row > summary .tool-text {
 	font-family: var(--font-display);
-	font-weight: 800;
+	font-weight: 400;
 	font-style: normal;
 	font-size: var(--fs-md);
 	letter-spacing: 0.04em;
