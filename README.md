@@ -2,7 +2,7 @@
 
 Dirac is built for long-running software-engineering work, precise codebase changes, and efficient model use.
 
-## What is Dirac?
+## What is Dirac TEST?
 
 Dirac is an open-source coding agent you can use in VS Code, from the terminal, or through any compatible [Agent Client Protocol (ACP)](https://agentclientprotocol.com/) client. It supports **dozens of providers and hundreds of models**, so you can bring the models and credentials that fit your workflow instead of being locked into one stack.
 
