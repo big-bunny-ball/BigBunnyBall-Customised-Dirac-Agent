@@ -1,52 +1,46 @@
-# Dirac Agent Guide
+# AGENTS.md — working rules for this fork
 
-This is the codebase of our coding agent Dirac. It supports cli and vscode extension.
+## What this repository is
 
-## Codebase Structure
+A fork of the official Dirac agent (`upstream` = `github.com/dirac-run/dirac`, `origin` = `github.com/big-bunny-ball/BigBunnyBall-Dirac-Agent`), currently at v0.6.9.
 
-- `src/core/task/` : Task execution loop and state
-- `src/core/task/tools/modules/` : Tool implementations
-- `src/core/task/tools/interfaces/IToolEnvironment.ts` : Tool↔environment contract
-- `src/core/task/tools/ToolExecutorCoordinator.ts` : Tool dispatch
-- `src/core/prompts/` : System prompt templates
-- `src/core/controller/` : Extension coordination and state
-- `src/core/context/` : Context gathering
-- `src/core/api/providers/` : Per-provider API handlers (anthropic, gemini, openai, bedrock…)
-- `src/core/api/transform/` : Provider stream → internal `ApiStream`
-- `src/shared/api.ts` : Model IDs, pricing, capability flags
-- `src/integrations/` : Terminal, Editor, Browser, and external service integrations
-- `src/services/` : Shared services (logging, telemetry, tree-sitter, ripgrep, search, etc.)
-- `src/shared/` : Cross-component types and utilities
-- `webview-ui/` : React frontend (`Card` is the UI primitive for tools)
-- `cli/` : TypeScript/Ink CLI
-- `proto/dirac/` : Protobuf definitions
+The goal of the fork is a personalised agent: our own localhost/desktop frontend talking to our own Dirac build, with ACP kept as the internal contract. See `PROJECT_MEMORY.md` for the decisions and `TODO.md` for the current plan.
 
+Layout:
 
-## Tooling
+- `cli/` — the CLI and the ACP agent (`cli/src/acp`, `cli/src/agent`).
+- `src/` — core agent code shared with the VS Code extension.
+- `frontend/` — our web UI and its zero-dependency Node server (not upstream code).
 
-Tools are self-contained units dispatched by `ToolExecutorCoordinator`. Once called, a tool owns its lifecycle: it creates one or more `Card`s via `createCard`, updates their status via the card handle, and sets a final status before exiting. The only way a tool interacts with the environment is through `IToolEnvironment`. How cards are rendered is the UI's concern, not the tool's.
+## Hard rules
 
-## Must Follow Engineering Principles
+1. **Never write to the live `~/.dirac`.** That directory belongs to the Zed ACP sessions. Anything that spawns a Dirac build (tests, probes, the frontend server) must set `DIRAC_DIR` to a scratch directory, and `DIRAC_DATA_DIR` if data should live elsewhere. The frontend server does this by default (`~/.dirac-frontend`).
+2. **Never modify the installed copy** under `AppData\Local\Zed\external_agents\registry\npx\dirac\node_modules\dirac-cli`. It carries local bundle patches; touching it can break running Zed sessions.
+3. **Do not run `npm run cli:link` or `npm run cli:dev`.** They call `npm link` and create a global `dirac-cli`. Use `npm run cli:build`, then `node cli/dist/cli.mjs`.
+4. **Do not print secrets.** `~/.dirac/data/globalState.json` and `secrets.json` contain API keys. Grep for the field you need; never `cat` those files.
+5. **Ports:** the frontend defaults to `127.0.0.1:4179`. Do not use 8088, 8888 or 8765 — they already point at other frontends.
 
-1. Layered architecture is a hard boundary. Task loop orchestrates, tools execute, UI renders, API handlers handler API providers. No layer knows the internals of another. Tool-specific logic belongs in the tool module, not in the coordinator or task loop. Never EVER mix the layers.
-2. No defensive programming, it does more harm than good to swallow failures.
-3. Every function should have single responsibility. 
-4. No spaghetti control flow. Linear over nested. Early returns over deep conditionals. State transitions happen in one place.
-5. Tools are hermetically sealed. A tool's only interface with the environment is IToolEnvironment. Tools do not import each other. Shared behavior is explicit, not implicit coupling.
-6. Names are contracts. A function or file name should make its behavior predictable before you open it. Vague names (handle, process, manage) are rejected at review.
-8. No cargo-cult patterns. Don't add abstraction, indirection, or boilerplate because it feels right. Every layer of indirection needs a reason. Premature generalization is complexity debt.
+## Frontend development
 
-> Legacy code may violate these. Flag violations and propose fixes when you encounter them.
+```
+node frontend/server.mjs                 # http://127.0.0.1:4179
+node frontend/tools/smoke-test.mjs       # end-to-end: session, prompt, permissions, delete
+node frontend/tools/probe-acp.mjs        # print the ACP surface of the spawned agent
+```
 
-## Dev Flow
-- Setup: `npm run install:all`
-- Protobufs: `npm run protos` (Required before build)
-- Compile: `npm run compile` for backend, `npm run cli:build` for cli, `npm run build:webview` for webview
-- Test: `npm test` (do not run full suite automatically, only focused tests)
-- CLI TUI harness: rebuild with `npm run cli:build`, then use `npm run cli:tui -- start` for persistent terminal control or `npm run test:e2e:cli:tui` for regression tests; see `tests/e2e/cli/README.md` (isolated canned provider by default; `--live` uses real credentials).
-- Lint: `npm run lint`
-- Architecture: Run `npm run check:arch` after code changes and before finishing a task. Fix new violations; do not regenerate architecture baselines just to make the check pass.
+- The server has no npm dependencies; keep it that way unless there is a strong reason.
+- The UI is vanilla ES modules in `frontend/public/js`; syntax highlighting uses vendored Prism in `frontend/public/vendor/prism`.
+- Prism components must be loaded in dependency order (for example `prism-markup-templating.js` before `prism-php.js`).
 
-## Note on grep/search
-Skip these when grepping or searching - generated/binary content only:
-`node_modules/`, `dist/`, `build/`, `.git/`, `out/`, `src/generated/`, `src/shared/proto/`
+## Conventions
+
+- Tabs for indentation, matching the existing TypeScript and CSS.
+- Keep changes scoped; this fork tracks upstream, so prefer small, reviewable diffs over sweeping refactors.
+- When writing source files, avoid literal HTML entities (for example `&`) — the file-writing path decodes them. Build entity strings at runtime instead.
+
+## Known upstream bugs to port from the bundle patches
+
+1. Session replay drops user prompts when a persisted update journal exists (`DiracAgent.replayLoadedSessionHistory`).
+2. The atomic runtime-config save fails with `EPERM` when the client holds the session JSON open (`acp-session-runtime-config.ts`); it needs a retry plus an in-place write fallback.
+
+The patch scripts and `cli.mjs` backups for these live outside the repo in `C:\Users\Tianyu He\Desktop\Zed-Home\.tmp`.

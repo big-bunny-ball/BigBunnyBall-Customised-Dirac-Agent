@@ -72,3 +72,10 @@ ast-service/target/
 ast-service/release-artifacts/
 ast-service/qualification/*
 ast-service/.cargo*
+
+# task scratch (browser captures, drivers)
+.tmp/
+PROJECT_MEMORY.md
+TODO.md
+AGENTS.md
+AGENTS.md

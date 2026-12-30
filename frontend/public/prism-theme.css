@@ -1,0 +1,82 @@
+/* Syntax highlighting theme (placeholder, modelled on the Zed screenshot palette). */
+
+code[class*="language-"],
+pre[class*="language-"] {
+	color: #d6deeb;
+	direction: ltr;
+	text-align: left;
+	white-space: pre;
+	word-spacing: normal;
+	word-break: normal;
+	line-height: 1.55;
+	tab-size: 4;
+	hyphens: none;
+}
+
+.token.comment,
+.token.prolog,
+.token.doctype,
+.token.cdata {
+	color: #6f7f9a;
+	font-style: italic;
+}
+
+.token.punctuation {
+	color: #9aa7bd;
+}
+
+.token.property,
+.token.tag,
+.token.constant,
+.token.symbol,
+.token.deleted {
+	color: #7fd1c7;
+}
+
+.token.boolean,
+.token.number {
+	color: #f0a878;
+}
+
+.token.selector,
+.token.attr-name,
+.token.string,
+.token.char,
+.token.builtin,
+.token.inserted {
+	color: #b8d68a;
+}
+
+.token.operator,
+.token.entity,
+.token.url,
+.language-css .token.string,
+.style .token.string {
+	color: #8fb8ff;
+}
+
+.token.atrule,
+.token.attr-value,
+.token.keyword {
+	color: #9d8cff;
+}
+
+.token.function,
+.token.class-name {
+	color: #6fb3ff;
+}
+
+.token.regex,
+.token.important,
+.token.variable {
+	color: #f2c14e;
+}
+
+.token.important,
+.token.bold {
+	font-weight: 600;
+}
+
+.token.italic {
+	font-style: italic;
+}
