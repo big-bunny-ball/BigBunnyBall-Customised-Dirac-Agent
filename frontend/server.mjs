@@ -13,6 +13,7 @@ import { AgentManager } from "./lib/agent-manager.mjs"
 import { listSessions, readTranscript, transcriptToMarkdown } from "./lib/dirac-data.mjs"
 import { agentEnv, ISOLATED_DIRAC_DIR, LIVE_DIRAC_DIR, resolveCliPath, seedIsolatedDir } from "./lib/env.mjs"
 import { applyContextSettings, applyToggle, collectExtensions, readContextSettings } from "./lib/extensions.mjs"
+import { showTurnToast } from "./lib/notify.mjs"
 import { browseDirectories, listDirectory, readFileText, searchFiles } from "./lib/fs-api.mjs"
 import { purgeSession } from "./lib/purge.mjs"
 import { addProject, readState, removeProject, removeSessionOverride, samePath, setSessionOverride } from "./lib/state.mjs"
@@ -62,6 +63,8 @@ function broadcast(event) {
 manager.on("event", (event) => {
 	broadcast(event)
 	if (["status", "prompt_done", "agent_exit"].includes(event.type)) broadcast({ type: "sessions_changed" })
+	// One native Windows toast per turn that finished on its own.
+	if (event.type === "prompt_done" && event.stopReason !== "cancelled") showTurnToast({ log })
 })
 
 function ownSessions() {
