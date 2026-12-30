@@ -1,124 +1,28 @@
-// HUD layer: canvas2d effects (sparks, speed lines) plus GSAP micro-motion. Everything is
-// opt-in: it only runs in the HUD theme, never under reduced motion, and it idles when idle.
+// HUD orchestrator: shader backdrop, cel-shaded core, canvas 2D effects, the Matter.js toolbox,
+// skins, the readout strip and GSAP micro-motion. Nothing runs under reduced motion, and every
+// layer idles when it has nothing to draw.
 
 import { $ } from "./util.js"
-import { createBackdrop } from "./hud-gl.js"
+import { createBackdrop } from "./hud-three.js"
+import { createCore } from "./hud-core.js"
+import { createFx } from "./hud-fx.js"
+import { createBin } from "./hud-physics.js"
 
-const ACCENT = "#ffc400"
+const SKINS = ["volt", "blaze", "cryo"]
 
-function createFx(canvas) {
-	const ctx = canvas?.getContext("2d")
-	if (!ctx) return null
-	let width = 0
-	let height = 0
-	let frame = 0
-	let last = 0
-	const sparks = []
-	const lines = []
-
-	function resize() {
-		const dpr = Math.min(2, window.devicePixelRatio || 1)
-		width = canvas.clientWidth || window.innerWidth
-		height = canvas.clientHeight || window.innerHeight
-		canvas.width = Math.round(width * dpr)
-		canvas.height = Math.round(height * dpr)
-		ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+function read(key, fallback) {
+	try {
+		return localStorage.getItem(key) || fallback
+	} catch {
+		return fallback
 	}
+}
 
-	function schedule() {
-		if (!frame) frame = requestAnimationFrame(tick)
-	}
-
-	function tick(now) {
-		frame = 0
-		const delta = last ? Math.min(48, now - last) / 1000 : 0.016
-		last = now
-		ctx.clearRect(0, 0, width, height)
-
-		for (let index = lines.length - 1; index >= 0; index--) {
-			const line = lines[index]
-			line.life -= delta
-			if (line.life <= 0) {
-				lines.splice(index, 1)
-				continue
-			}
-			line.x += line.speed * delta
-			ctx.globalAlpha = Math.min(1, (line.life / line.max) * 1.6) * 0.5
-			ctx.fillStyle = line.color
-			const skew = line.height * 0.7
-			ctx.beginPath()
-			ctx.moveTo(line.x, line.y)
-			ctx.lineTo(line.x + line.length, line.y)
-			ctx.lineTo(line.x + line.length - skew, line.y + line.height)
-			ctx.lineTo(line.x - skew, line.y + line.height)
-			ctx.closePath()
-			ctx.fill()
-		}
-
-		for (let index = sparks.length - 1; index >= 0; index--) {
-			const spark = sparks[index]
-			spark.life -= delta
-			if (spark.life <= 0) {
-				sparks.splice(index, 1)
-				continue
-			}
-			spark.vy += 520 * delta
-			spark.x += spark.vx * delta
-			spark.y += spark.vy * delta
-			ctx.globalAlpha = Math.max(0, spark.life / spark.max)
-			ctx.fillStyle = spark.color
-			ctx.fillRect(spark.x, spark.y, spark.size, spark.size)
-		}
-
-		ctx.globalAlpha = 1
-		if (sparks.length || lines.length) schedule()
-		else last = 0
-	}
-
-	resize()
-
-	return {
-		resize,
-		burst(x, y, color = ACCENT, count = 14) {
-			for (let index = 0; index < count; index++) {
-				const angle = Math.random() * Math.PI * 2
-				const speed = 120 + Math.random() * 320
-				sparks.push({
-					x,
-					y,
-					vx: Math.cos(angle) * speed,
-					vy: Math.sin(angle) * speed - 120,
-					size: 2 + Math.random() * 3,
-					life: 0.35 + Math.random() * 0.35,
-					max: 0.7,
-					color,
-				})
-			}
-			schedule()
-		},
-		sweep(color = ACCENT) {
-			for (let index = 0; index < 7; index++) {
-				lines.push({
-					x: -420 - Math.random() * 320,
-					y: height * (0.12 + Math.random() * 0.76),
-					length: 220 + Math.random() * 320,
-					height: 2 + Math.random() * 4,
-					speed: 2400 + Math.random() * 1600,
-					life: 0.55 + Math.random() * 0.25,
-					max: 0.8,
-					color,
-				})
-			}
-			schedule()
-		},
-		clear() {
-			sparks.length = 0
-			lines.length = 0
-			if (frame) cancelAnimationFrame(frame)
-			frame = 0
-			last = 0
-			ctx.clearRect(0, 0, width, height)
-		},
+function write(key, value) {
+	try {
+		localStorage.setItem(key, value)
+	} catch {
+		/* storage is unavailable in private windows */
 	}
 }
 
@@ -126,50 +30,224 @@ export function initHud() {
 	const root = document.documentElement
 	const gsap = globalThis.gsap ?? null
 	const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false
+	if (reduced) root.dataset.motion = "reduced"
 	const backdrop = reduced ? null : createBackdrop($("#hud-backdrop"))
 	const fx = reduced ? null : createFx($("#hud-fx"))
-	let theme = root.dataset.theme === "hud" ? "hud" : "zed"
-	let active = theme === "hud" && !reduced
 
-	function apply() {
-		backdrop?.setActive(active)
-		if (!active) fx?.clear()
+	const messages = $("#messages")
+	const stageCore = $("#stage-core")
+	const binHost = $("#stage-bin")
+	const statusPill = $("#status-pill")
+	const skinButtons = [...document.querySelectorAll("#skins .skin-btn")]
+	const roFps = $("#ro-fps")
+
+	const storedSkin = read("dirac.skin", "volt")
+	let theme = root.dataset.theme === "hud" ? "hud" : "zed"
+	let skin = SKINS.includes(storedSkin) ? storedSkin : "volt"
+	let core = null
+	let bin = null
+	let built = false
+	let stageLive = false
+	let hidden = document.hidden
+	let booted = false
+
+	const on = () => theme === "hud" && !reduced
+
+	function tick(node) {
+		if (!gsap || !node) return
+		gsap.fromTo(node, { y: -5, opacity: 0.3 }, { y: 0, opacity: 1, duration: 0.24, ease: "expo.out", overwrite: true })
 	}
+
+	function enterStage() {
+		if (!gsap || booted) return
+		booted = true
+		gsap.from("#stage .stage-head", { x: -30, opacity: 0, duration: 0.5, ease: "expo.out", clearProps: "transform,opacity" })
+		gsap.from("#stage .stage-core, #stage .stage-bin", {
+			y: 22,
+			opacity: 0,
+			duration: 0.5,
+			delay: 0.08,
+			stagger: 0.07,
+			ease: "expo.out",
+			clearProps: "transform,opacity",
+		})
+	}
+
+	function insertLabel(label) {
+		const prompt = $("#prompt")
+		if (!prompt || prompt.disabled) return
+		prompt.focus()
+		const start = prompt.selectionStart ?? prompt.value.length
+		const end = prompt.selectionEnd ?? prompt.value.length
+		prompt.value = `${prompt.value.slice(0, start)}${label}${prompt.value.slice(end)}`
+		const caret = start + label.length
+		prompt.setSelectionRange(caret, caret)
+		prompt.dispatchEvent(new Event("input", { bubbles: true }))
+	}
+
+	function syncBusy() {
+		const busy = statusPill?.dataset.state === "busy"
+		core?.setBusy(busy)
+		const hint = stageCore?.querySelector(".stage-hint")
+		if (hint) hint.textContent = busy ? "Working…" : "Click to power up"
+	}
+
+	function buildStage() {
+		if (built) return
+		built = true
+		core = createCore(stageCore)
+		core?.setColors()
+		syncBusy()
+		bin = createBin(binHost, { onPick: insertLabel })
+		enterStage()
+	}
+
+	function syncStage() {
+		const visible = Boolean(messages?.querySelector(".empty"))
+		const live = visible && on() && !hidden
+		if (live && !built) buildStage()
+		if (live === stageLive) return
+		stageLive = live
+		core?.setActive(live)
+		bin?.setPaused(!live)
+	}
+
+	function applySkin(next, persist = true) {
+		skin = SKINS.includes(next) ? next : "volt"
+		root.dataset.skin = skin
+		for (const button of skinButtons) button.classList.toggle("active", button.dataset.skin === skin)
+		if (persist) write("dirac.skin", skin)
+		backdrop?.setColors()
+		fx?.setColors()
+		core?.setColors()
+		bin?.refresh()
+	}
+
+	function applyTheme() {
+		backdrop?.setActive(on())
+		backdrop?.setColors()
+		fx?.setColors()
+		core?.setColors()
+		if (!on()) fx?.clear()
+		syncStage()
+	}
+
+
+	function centreOf(element) {
+		const rect = element.getBoundingClientRect()
+		return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+	}
+
+	for (const button of skinButtons) {
+		button.addEventListener("click", () => {
+			applySkin(button.dataset.skin)
+			const point = centreOf(button)
+			fx?.burst(point.x, point.y, undefined, 12)
+			backdrop?.pulse()
+		})
+	}
+
+	$("#bin-shake")?.addEventListener("click", (event) => {
+		bin?.shake()
+		const point = centreOf(event.currentTarget)
+		fx?.burst(point.x, point.y, undefined, 10)
+	})
+
+	$("#bin-zero")?.addEventListener("click", (event) => {
+		const zero = bin?.toggleZeroG()
+		event.currentTarget.classList.toggle("active", Boolean(zero))
+	})
+
+	$("#bin-reset")?.addEventListener("click", () => bin?.reset())
+
+	window.addEventListener("hud:core", (event) => {
+		const { x, y } = event.detail || {}
+		if (typeof x === "number") {
+			fx?.ring(x, y)
+			backdrop?.pulse(x, y)
+		} else {
+			backdrop?.pulse()
+		}
+	})
 
 	window.addEventListener("resize", () => {
 		backdrop?.resize()
 		fx?.resize()
+		core?.resize()
+		bin?.resize()
 	})
-	document.addEventListener("visibilitychange", () => backdrop?.setPaused(document.hidden))
-	apply()
+
+	document.addEventListener("visibilitychange", () => {
+		hidden = document.hidden
+		backdrop?.setPaused(hidden)
+		core?.setPaused(hidden)
+		syncStage()
+	})
+
+	if (messages) {
+		new MutationObserver(() => syncStage()).observe(messages, { childList: true, subtree: true })
+	}
+	if (statusPill) {
+		new MutationObserver(syncBusy).observe(statusPill, { attributes: true, attributeFilter: ["data-state"] })
+	}
+
+	if (!reduced) {
+		let frames = 0
+		let mark = performance.now()
+		const loop = (now) => {
+			frames++
+			if (now - mark >= 1000) {
+				if (roFps) roFps.textContent = String(Math.round((frames * 1000) / (now - mark)))
+				frames = 0
+				mark = now
+			}
+			requestAnimationFrame(loop)
+		}
+		requestAnimationFrame(loop)
+	}
+
+	applySkin(skin, false)
+	applyTheme()
 
 	return {
 		get active() {
-			return active
+			return on()
+		},
+		get skin() {
+			return skin
 		},
 		setTheme(next) {
 			theme = next === "hud" ? "hud" : "zed"
-			active = theme === "hud" && !reduced
-			apply()
+			applyTheme()
+		},
+		setSkin(next) {
+			applySkin(next)
 		},
 		burst(x, y, color, count) {
-			if (active) fx?.burst(x, y, color, count)
+			if (on()) fx?.burst(x, y, color, count)
 		},
-		sweep(color) {
-			if (!active) return
-			fx?.sweep(color)
+		sweep() {
+			if (!on()) return
+			fx?.sweep()
 			backdrop?.pulse()
 		},
 		pulse() {
-			if (active) backdrop?.pulse()
+			if (on()) backdrop?.pulse()
 		},
+		// Buttons are skewed, so the press is composed on top of the computed transform.
 		press(element) {
-			if (!gsap || !element) return
-			gsap.fromTo(element, { scale: 0.94 }, { scale: 1, duration: 0.22, ease: "expo.out", overwrite: true })
+			if (!element || reduced || !element.animate) return
+			const base = getComputedStyle(element).transform
+			const from = base === "none" ? "scale(0.92)" : `${base} scale(0.92)`
+			const to = base === "none" ? "scale(1)" : `${base} scale(1)`
+			element.animate([{ transform: from }, { transform: to }], { duration: 260, easing: "cubic-bezier(0.16, 1, 0.3, 1)" })
 		},
 		toast(node) {
 			if (!gsap || !node) return
 			gsap.fromTo(node, { x: 26, opacity: 0.4 }, { x: 0, opacity: 1, duration: 0.26, ease: "expo.out", overwrite: true })
+		},
+		refresh() {
+			syncStage()
 		},
 	}
 }

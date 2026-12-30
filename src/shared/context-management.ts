@@ -1,4 +1,4 @@
-export const DEFAULT_AUTO_CONDENSE_CONTEXT_LIMIT = 272_000
+export const DEFAULT_AUTO_CONDENSE_CONTEXT_LIMIT = 850_000
 export const MAX_AUTO_CONDENSE_CONTEXT_LIMIT = 2_000_000_000
 
 export type AutoCondenseContextLimits = Record<string, number>

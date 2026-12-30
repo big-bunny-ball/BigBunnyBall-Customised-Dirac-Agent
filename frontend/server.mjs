@@ -12,7 +12,7 @@ import { AgentManager } from "./lib/agent-manager.mjs"
 import { listSessions, readTranscript, transcriptToMarkdown } from "./lib/dirac-data.mjs"
 import { agentEnv, ISOLATED_DIRAC_DIR, LIVE_DIRAC_DIR, resolveCliPath, seedIsolatedDir } from "./lib/env.mjs"
 import { applyToggle, collectExtensions } from "./lib/extensions.mjs"
-import { browseDirectories, listDirectory, readFileText } from "./lib/fs-api.mjs"
+import { browseDirectories, listDirectory, readFileText, searchFiles } from "./lib/fs-api.mjs"
 import { purgeSession } from "./lib/purge.mjs"
 import { addProject, readState, removeProject, removeSessionOverride, samePath, setSessionOverride } from "./lib/state.mjs"
 
@@ -290,6 +290,10 @@ async function handleApi(req, res, url) {
 	}
 	if (method === "GET" && pathname === "/api/fs/read") {
 		return sendJson(res, 200, readFileText(searchParams.get("path")))
+	}
+
+	if (method === "GET" && pathname === "/api/fs/search") {
+		return sendJson(res, 200, searchFiles(searchParams.get("root"), searchParams.get("q") ?? ""))
 	}
 
 	return sendJson(res, 404, { error: `No route for ${method} ${pathname}` })

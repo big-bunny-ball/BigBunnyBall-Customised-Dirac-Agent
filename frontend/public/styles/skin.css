@@ -1,0 +1,335 @@
+/* Skin: HUD frame, halftone textures, boot and message motion. */
+
+.hud-frame {
+	position: fixed;
+	inset: 0;
+	z-index: var(--z-props);
+	pointer-events: none;
+}
+
+.hud-corner {
+	position: absolute;
+	width: 16px;
+	height: 16px;
+	border: 2px solid var(--accent);
+}
+
+.hud-corner.tl {
+	top: 3px;
+	left: 3px;
+	border-right: none;
+	border-bottom: none;
+}
+
+.hud-corner.tr {
+	top: 3px;
+	right: 3px;
+	border-left: none;
+	border-bottom: none;
+}
+
+.hud-corner.bl {
+	bottom: 3px;
+	left: 3px;
+	border-right: none;
+	border-top: none;
+}
+
+.hud-corner.br {
+	bottom: 3px;
+	right: 3px;
+	border-left: none;
+	border-top: none;
+}
+
+.hud-ticks {
+	position: absolute;
+	left: 0;
+	right: 0;
+	height: 5px;
+	background-image: repeating-linear-gradient(90deg, var(--line-2) 0 1px, transparent 1px 14px);
+	opacity: 0.45;
+}
+
+.hud-ticks.top {
+	top: 2px;
+}
+
+.hud-ticks.bottom {
+	bottom: 2px;
+}
+
+/* Halftone texture on the chrome */
+.pane-head,
+.chat-head,
+.ext-header,
+.tabs {
+	background-image: radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.07) 1px, transparent 1.6px);
+	background-size: 8px 8px;
+}
+
+.session-list,
+.tree {
+	background-image: radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.035) 1px, transparent 1.6px);
+	background-size: 10px 10px;
+}
+
+/* The chat pane is see-through so the shader reads behind the transcript. */
+.pane-chat::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background: radial-gradient(120% 90% at 50% 0%, transparent 45%, rgba(4, 6, 14, 0.6) 100%);
+	pointer-events: none;
+}
+
+/* Motion */
+@media (prefers-reduced-motion: no-preference) {
+	.topbar {
+		animation: slam 420ms var(--ease-out) backwards;
+	}
+
+	.pane-sessions {
+		animation: slam 460ms var(--ease-out) 40ms backwards;
+	}
+
+	.pane-chat {
+		animation: slam 480ms var(--ease-out) 80ms backwards;
+	}
+
+	.pane-editor {
+		animation: slam 500ms var(--ease-out) 120ms backwards;
+	}
+
+	.pane-files {
+		animation: slam 520ms var(--ease-out) 160ms backwards;
+	}
+
+	.messages > .msg:nth-last-child(-n + 3) {
+		animation: rise 420ms var(--ease-out) backwards;
+	}
+
+	.session:hover,
+	.ext-card:hover,
+	.msg.tool-row:hover,
+	.msg.run-card:hover {
+		transition:
+			transform var(--dur-1) var(--ease-out),
+			box-shadow var(--dur-1) var(--ease-out),
+			background var(--dur-1) ease;
+	}
+}
+
+@keyframes slam {
+	from {
+		opacity: 0;
+		transform: translateY(16px) skewX(-6deg);
+	}
+}
+
+@keyframes rise {
+	from {
+		opacity: 0;
+		transform: translateY(10px);
+	}
+}
+
+/* Light theme keeps the chrome flat */
+html[data-theme="zed"] .hud-frame {
+	display: none;
+}
+
+html[data-theme="zed"] .pane-chat::before {
+	display: none;
+}
+
+html[data-theme="zed"] #hud-backdrop,
+html[data-theme="zed"] #hud-fx {
+	display: none;
+}
+
+html[data-theme="zed"] .pane-chat {
+	background: var(--bg-1);
+}
+
+/* The calm theme keeps the classic empty state instead of the stage. */
+html[data-theme="zed"] .pane-chat:has(.messages .empty) .stage {
+	display: none;
+}
+
+html[data-theme="zed"] .pane-chat:has(.messages .empty) .messages {
+	opacity: 1;
+	pointer-events: auto;
+}
+
+html[data-theme="zed"] .messages .empty {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 14px;
+	height: 100%;
+	padding: 24px;
+	color: var(--muted);
+	text-align: center;
+}
+
+/* ------------------------------------------------------------------ interactive motion
+Every control answers the pointer: lift on hover, push on press, chevrons turn, panels unfold. */
+@media (prefers-reduced-motion: no-preference) {
+	.btn,
+	.icon-btn,
+	.foot-btn,
+	.chip,
+	.seg-btn,
+	.menu-row,
+	.context-menu button,
+	.mention-item,
+	.tree-row,
+	.tab,
+	.session,
+	.ext-card,
+	.choice {
+		transition:
+			transform var(--dur-1) var(--ease-out),
+			box-shadow var(--dur-1) var(--ease-out),
+			background var(--dur-1) ease,
+			color var(--dur-1) ease,
+			border-color var(--dur-1) ease;
+	}
+
+	.btn:hover,
+	.foot-btn:hover {
+		transform: skewX(var(--skew)) translate(-1px, -1px);
+		box-shadow: var(--shadow);
+	}
+
+	.btn.primary:hover {
+		box-shadow: 6px 6px 0 var(--hot);
+	}
+
+	.icon-btn:hover {
+		transform: translate(-1px, -1px);
+		box-shadow: var(--shadow);
+	}
+
+	.icon-btn:active {
+		transform: translate(2px, 2px);
+		box-shadow: none;
+	}
+
+	.chip:hover,
+	.seg-btn:hover {
+		transform: translateY(-1px);
+	}
+
+	.session:hover {
+		transform: translateX(4px);
+		box-shadow: var(--shadow);
+	}
+
+	.session.active {
+		animation: pick 320ms var(--ease-out) both;
+	}
+
+	.tree-row:hover {
+		transform: translateX(2px);
+	}
+
+	.mention-item:hover,
+	.menu-row:hover,
+	.context-menu button:hover {
+		transform: translateX(3px);
+	}
+
+	.tab:hover {
+		color: var(--text);
+	}
+
+	/* Chevrons turn with their disclosure. */
+	details.msg > summary .chev,
+	.tree-row .chev {
+		transition: transform var(--dur-1) var(--ease-out);
+	}
+
+	details.msg[open] > summary .chev,
+	.tree-row[aria-expanded="true"] .chev {
+		transform: rotate(90deg);
+	}
+
+	/* Tool rows, run cards and thinking blocks unfold with real height. */
+	details.msg::details-content {
+		block-size: 0;
+		overflow: clip;
+		transition:
+			block-size var(--dur-2) var(--ease-out),
+			content-visibility var(--dur-2) allow-discrete;
+	}
+
+	details.msg[open]::details-content {
+		block-size: auto;
+	}
+
+	/* The send button arms itself once there is something to send. */
+	.composer:has(#prompt:not(:placeholder-shown)) #send-btn {
+		transform: skewX(var(--skew)) translate(-1px, -1px);
+		box-shadow: 6px 6px 0 var(--hot);
+	}
+
+	/* The composer's accent rail is a tab at rest and draws across on focus. */
+	.composer::before {
+		clip-path: inset(0 93% 0 0);
+		transition: clip-path var(--dur-2) var(--ease-out);
+	}
+
+	.composer:focus-within::before {
+		clip-path: inset(0 0 0 0);
+	}
+
+	/* Resizers show a grip. */
+	.resizer::before {
+		content: "";
+		position: absolute;
+		left: 3px;
+		top: 50%;
+		width: 2px;
+		height: 26px;
+		transform: translateY(-50%);
+		background: var(--line-2);
+		opacity: 0;
+		transition: opacity var(--dur-1) ease;
+	}
+
+	.resizer:hover::before {
+		opacity: 1;
+	}
+}
+
+@keyframes pick {
+	from {
+		transform: translateX(12px);
+		box-shadow: 0 0 0 var(--hot);
+	}
+}
+
+/* Reduced motion: no stage, the plain empty state instead. */
+html[data-motion="reduced"] .pane-chat:has(.messages .empty) .stage {
+	display: none;
+}
+
+html[data-motion="reduced"] .pane-chat:has(.messages .empty) .messages {
+	opacity: 1;
+	pointer-events: auto;
+}
+
+html[data-motion="reduced"] .messages .empty {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 14px;
+	height: 100%;
+	padding: 24px;
+	color: var(--muted);
+	text-align: center;
+}

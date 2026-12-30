@@ -1,11 +1,13 @@
 // Chat pane: transcript model, windowed rendering, streamed reveal, tool cards, composer.
 
 import { api } from "./api.js"
-import { $, el, formatTokens, openModal, toast } from "./util.js"
+import { $, el, escapeHtml, formatTokens, openModal, toast } from "./util.js"
 import { icon, setIcon } from "./icons.js"
 import { renderMarkdown } from "./markdown.js"
 import { createRevealQueue } from "./typewriter.js"
-import { buildToolBody, toolBodyIsLong, toolIconName, toolMeta, toolTitle } from "./tools.js"
+import { buildToolBody, describeTool, toolBodyIsLong, toolIconName, toolMeta, toolTitle } from "./tools.js"
+import { initMention } from "./mention.js"
+import { emptyArt } from "./icons.js"
 
 const TURN_DIVIDER_LABEL = "Task completed"
 const WINDOW = 80
@@ -32,6 +34,8 @@ export function initChat(app) {
 	const headEl = $("#chat-head")
 	const form = $("#composer")
 	const textarea = $("#prompt")
+	const highlightEl = $("#prompt-highlight")
+	const expandBtn = $("#expand-input")
 	const effortSelect = $("#effort-select")
 	const modelSelect = $("#model-select")
 	const yolo = $("#yolo")
@@ -46,6 +50,7 @@ export function initChat(app) {
 	const ctxMeter = $("#ctx-meter")
 	const ctxFill = $("#ctx-fill")
 	const ctxLabel = $("#ctx-label")
+	const mention = initMention({ app, textarea, popover: $("#mention-popover") })
 
 	const items = []
 	const nodes = new Map()
@@ -62,6 +67,14 @@ export function initChat(app) {
 
 	setIcon(attachBtn, "paperclip")
 	setIcon(optionsBtn, "sliders")
+	setIcon(expandBtn, "expand")
+	expandBtn.addEventListener("click", () => {
+		const expanded = form.classList.toggle("expanded")
+		setIcon(expandBtn, expanded ? "collapse" : "expand")
+		expandBtn.title = expanded ? "Collapse the prompt" : "Expand the prompt"
+		autoGrow()
+		textarea.focus()
+	})
 
 	// ------------------------------------------------------------ scrolling
 	function scrollToEnd(force = false) {
@@ -114,8 +127,11 @@ export function initChat(app) {
 				return details
 			}
 			case "tool": {
-				const details = el("details", { class: "msg tool", dataset: { status: item.status ?? "pending" } })
-				const body = el("div", { class: `tool-body ${item.expanded ? "" : "collapsed"}` }, buildToolBody(item))
+				const info = describeTool(item)
+				const status = item.status ?? "pending"
+				const isRun = info.kind === "run"
+				const details = el("details", { class: `msg ${isRun ? "run-card" : "tool-row"}`, dataset: { kind: info.kind, status } })
+				const body = el("div", { class: isRun ? "run-body" : `tool-row-body ${item.expanded ? "" : "collapsed"}` }, buildToolBody(item))
 				if (toolBodyIsLong(item)) {
 					const more = el("button", { class: "tool-more", type: "button" }, item.expanded ? "Show less" : "Show more")
 					more.addEventListener("click", () => {
@@ -125,19 +141,27 @@ export function initChat(app) {
 					})
 					body.append(more)
 				}
-				details.append(
-					el(
-						"summary",
-						{ class: "tool-head" },
-						el("span", { class: "led" }),
-						el("span", { class: "tool-icon" }, icon(toolIconName(item.name))),
-						el("span", { class: "tool-name" }, item.name || "tool"),
-						el("span", { class: "tool-title" }, toolTitle(item)),
-						el("span", { class: "tool-meta" }, toolMeta(item)),
-						icon("chevronRight", "chev"),
-					),
-					body,
-				)
+				if (isRun) {
+					const state = status === "completed" ? "Executed:" : status === "failed" ? "Failed:" : "Running:"
+					details.append(
+						el("summary", {}, el("span", { class: "run-label" }, "Run Command"), el("div", { class: "run-line" }, el("span", { class: "run-state" }, `${state} `), el("span", {}, info.text))),
+						body,
+					)
+				} else {
+					const flag = status === "failed" ? el("span", { class: "tool-flag", title: "Failed" }, icon("close")) : null
+					details.append(
+						el(
+							"summary",
+							{},
+							el("span", { class: "tool-ico" }, icon(info.icon)),
+							el("span", { class: "tool-text" }, info.text),
+							el("span", { class: "tool-meta" }, toolMeta(item)),
+							flag,
+							icon("chevronRight", "chev"),
+						),
+						body,
+					)
+				}
 				details.open = item.open !== false
 				details.addEventListener("toggle", () => {
 					if (details.open === item.open) return
@@ -304,7 +328,7 @@ export function initChat(app) {
 	}
 
 	function showEmpty(text) {
-		messagesEl.replaceChildren(el("div", { class: "empty" }, text))
+		messagesEl.replaceChildren(el("div", { class: "empty" }, emptyArt(), el("div", { class: "empty-text" }, text)))
 	}
 
 	function addTurnDivider() {
@@ -528,13 +552,16 @@ export function initChat(app) {
 		currentSessionId = session?.sessionId ?? null
 		renderHead(session)
 		clear()
+		syncHighlight()
 		const readOnly = !session || session.readOnly
 		textarea.disabled = readOnly
 		sendBtn.disabled = readOnly
 		sendBtn.hidden = readOnly
-		textarea.placeholder = readOnly
-			? "This Zed session is read-only. Create a session in this project to continue."
-			: "Ask Dirac…  (Enter to send, Shift+Enter for a new line)"
+		textarea.placeholder = !session
+			? "No session selected. Pick a thread on the left, or press New."
+			: session.readOnly
+				? "This Zed session is read-only. Create a session in this project to continue."
+				: "Ask Dirac…  (Enter to send, Shift+Enter for a new line)"
 		effortSelect.hidden = true
 		modelSelect.hidden = true
 		yoloToggle.hidden = true
@@ -546,6 +573,17 @@ export function initChat(app) {
 		ctxMeter.dataset.level = "low"
 		setBusy(false)
 		autoGrow()
+		const stageTitle = $("#stage .stage-title")
+		const stageSub = $("#stage .stage-sub")
+		if (stageTitle) {
+			const title = session?.title ?? ""
+			stageTitle.replaceChildren(...(session ? [title.length > 44 ? `${title.slice(0, 43)}…` : title] : ["No session", document.createElement("br"), "selected"]))
+		}
+		if (stageSub) {
+			stageSub.textContent = session
+				? "This session is empty. Ask Dirac anything, or grab a chip to start."
+				: "Pick a thread on the left, or start a new one. Grab the chips, click the core."
+		}
 		if (!session) showEmpty("Select a session on the left, or create one.")
 		else if (!session.readOnly) showEmpty("Ask Dirac anything about this project.")
 	}
@@ -673,9 +711,37 @@ export function initChat(app) {
 	}
 
 	// ------------------------------------------------------------ composer
+	/** Marks quotes, list bullets, bold and code as you type; the textarea sits on top. */
+	function highlightPrompt(text) {
+		return String(text ?? "")
+			.split("\n")
+			.map((line) => {
+				const quote = line.match(/^(\s*>)(.*)$/)
+				if (quote) return `<span class="hl-quote">${escapeHtml(quote[1] + quote[2])}</span>`
+				const list = line.match(/^(\s*)([-*+]|\d+[.)])(\s)(.*)$/)
+				if (list) return `${escapeHtml(list[1])}<span class="hl-list">${escapeHtml(list[2])}</span>${escapeHtml(list[3])}${inlineMarks(list[4])}`
+				return inlineMarks(line)
+			})
+			.join("\n")
+	}
+
+	function inlineMarks(text) {
+		return escapeHtml(text)
+			.replace(/(^|\s)([@/][^\s@/]*)/g, '$1<span class="hl-mention">$2</span>')
+			.replace(/\*\*([^*]+)\*\*/g, '<span class="hl-strong">**$1**</span>')
+			.replace(/`([^`]+)`/g, '<span class="hl-code">`$1`</span>')
+	}
+
+	function syncHighlight() {
+		if (!highlightEl) return
+		highlightEl.innerHTML = `${highlightPrompt(textarea.value)}${textarea.value.endsWith("\n") ? " " : ""}`
+		highlightEl.scrollTop = textarea.scrollTop
+	}
+
 	function autoGrow() {
 		textarea.style.height = "auto"
-		textarea.style.height = `${Math.min(240, textarea.scrollHeight)}px`
+		const max = form.classList.contains("expanded") ? Math.round(window.innerHeight * 0.6) : 240
+		textarea.style.height = `${Math.min(max, textarea.scrollHeight)}px`
 	}
 
 	function insertText(text) {
@@ -752,6 +818,7 @@ export function initChat(app) {
 
 	async function send() {
 		const text = textarea.value.trim()
+		mention.close()
 		const sessionId = app.state.activeSessionId
 		if (!text || !sessionId) return
 		const session = app.state.sessions.find((entry) => entry.sessionId === sessionId)
@@ -763,6 +830,7 @@ export function initChat(app) {
 			await app.ensureSessionOpen(session)
 			appendUser(text)
 			textarea.value = ""
+			syncHighlight()
 			autoGrow()
 			const rect = sendBtn.getBoundingClientRect()
 			app.hud?.burst(rect.left + rect.width / 2, rect.top + rect.height / 2)
@@ -789,12 +857,17 @@ export function initChat(app) {
 		send()
 	})
 	textarea.addEventListener("keydown", (event) => {
+		if (mention.isOpen()) return
 		if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
 			event.preventDefault()
 			send()
 		}
 	})
-	textarea.addEventListener("input", autoGrow)
+	textarea.addEventListener("input", () => {
+		autoGrow()
+		syncHighlight()
+	})
+	textarea.addEventListener("scroll", syncHighlight)
 	effortSelect.addEventListener("change", () => setConfig("reasoning_effort", effortSelect.value))
 	modelSelect.addEventListener("change", () => setConfig("model", modelSelect.value))
 	yolo.addEventListener("change", () => setConfig("yolo", yolo.checked))

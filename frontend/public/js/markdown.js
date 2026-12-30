@@ -1,7 +1,8 @@
 // Safe Markdown renderer: headings, lists (incl. task lists), tables, quotes, fenced code
 // with a copy button, and inline emphasis. No raw HTML from the model is ever passed through.
 
-import { escapeHtml, highlight } from "./util.js"
+import { escapeHtml } from "./util.js"
+import { codeBlockHtml, handleCodeClick } from "./codeblock.js"
 
 const SAFE_URL = /^(https?:\/\/|mailto:|\/|\.\/|\.\.\/|#)/i
 const RENDER_INTERVAL_MS = 45
@@ -35,10 +36,7 @@ function inline(raw) {
 }
 
 function codeBlock(body, language, streaming) {
-	const text = body.join("\n")
-	const html = streaming ? escapeHtml(text) : highlight(text, language)
-	const label = language && language !== "plain" ? language : ""
-	return `<div class="code-block"><button type="button" class="copy-btn">Copy</button><pre><code class="language-${escapeHtml(label || "plain")}">${html}</code></pre></div>`
+	return codeBlockHtml(body.join("\n"), language, { streaming })
 }
 
 function tableRow(line) {
@@ -167,23 +165,9 @@ export function renderMarkdown(text, { streaming = false } = {}) {
 	return html.join("")
 }
 
-/** Delegated handler for the copy buttons inside rendered code blocks. */
+/** Delegated handler for the wrap and copy buttons inside rendered code blocks. */
 export function handleMarkdownClick(event) {
-	const button = event.target.closest?.(".copy-btn")
-	if (!button) return
-	const code = button.closest(".code-block")?.querySelector("code")
-	if (!code) return
-	navigator.clipboard?.writeText(code.textContent ?? "").then(
-		() => {
-			button.textContent = "Copied"
-			setTimeout(() => {
-				button.textContent = "Copy"
-			}, 1200)
-		},
-		() => {
-			button.textContent = "Failed"
-		},
-	)
+	handleCodeClick(event)
 }
 
 export { RENDER_INTERVAL_MS }

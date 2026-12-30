@@ -1,4 +1,5 @@
-// Inline SVG icon set (one 24px grid, one stroke weight) plus the vendored Datapack file icons.
+// Inline SVG icon set (one 24px grid, one stroke weight), authored marks, plus the vendored
+// Datapack file icons.
 
 const NS = "http://www.w3.org/2000/svg"
 
@@ -9,10 +10,12 @@ const ICONS = {
 	collapse: "M9 4v5H4 M15 4v5h5 M9 20v-5H4 M15 20v-5h5",
 	code: "M8 7l-5 5 5 5 M16 7l5 5-5 5",
 	folder: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
+	folderOpen: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H3z M3 10h18l-2 8H5z",
 	folderPlus: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M12 11v6 M9 14h6",
 	search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M20 20l-4.2-4.2",
 	plus: "M12 5v14 M5 12h14",
 	grid: "M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z",
+	layers: "M12 3l9 5-9 5-9-5z M3 13l9 5 9-5",
 	more: "M6 12h.01 M12 12h.01 M18 12h.01",
 	refresh: "M20 12a8 8 0 1 1-2.6-5.9 M20 4v5h-5",
 	close: "M6 6l12 12 M18 6L6 18",
@@ -27,6 +30,7 @@ const ICONS = {
 	terminal: "M5 7l5 5-5 5 M12 17h7",
 	file: "M6 3h8l4 4v14H6z M14 3v4h4",
 	fileCode: "M6 3h8l4 4v14H6z M14 3v4h4 M10 12l-2 2 2 2 M13 12l2 2-2 2",
+	filePlus: "M6 3h8l4 4v14H6z M14 3v4h4 M12 11v6 M9 14h6",
 	edit: "M4 20h4L19 9l-4-4L4 16z M14 6l4 4",
 	eye: "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
 	check: "M5 12.5l4.5 4.5L19 7.5",
@@ -46,6 +50,16 @@ const ICONS = {
 	play: "M8 5l11 7-11 7z",
 	target: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M12 2v2 M12 20v2 M2 12h2 M20 12h2",
 	globe: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z M4 12h16 M12 4c2.4 2.4 2.4 13.6 0 16 M12 4c-2.4 2.4-2.4 13.6 0 16",
+	at: "M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0z M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8",
+	slash: "M15 4L9 20",
+	command: "M9 6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3z",
+	brain: "M9 4a3 3 0 0 0-3 3 3 3 0 0 0-1 5.8A3 3 0 0 0 8 18a3 3 0 0 0 4 2.6V4.4A3 3 0 0 0 9 4z M15 4a3 3 0 0 1 3 3 3 3 0 0 1 1 5.8A3 3 0 0 1 16 18a3 3 0 0 1-4 2.6",
+	quote: "M8 7H5a2 2 0 0 0-2 2v3a2 2 0 0 0 2 2h3z M8 7v7a3 3 0 0 1-3 3 M19 7h-3a2 2 0 0 0-2 2v3a2 2 0 0 0 2 2h3z M19 7v7a3 3 0 0 1-3 3",
+	list: "M9 6h11 M9 12h11 M9 18h11 M4 6h.01 M4 12h.01 M4 18h.01",
+	hash: "M5 9h14 M5 15h14 M10 4L8 20 M16 4l-2 16",
+	image: "M4 5h16v14H4z M4 15l4-4 4 4 3-3 5 5",
+	git: "M7 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4z M7 8v8 M17 12a2 2 0 1 0 0 4 2 2 0 0 0 0-4z M17 16v4 M7 12c0 2 2 3 6 3",
+	spark: "M12 2l1.6 5.4L19 9l-5.4 1.6L12 16l-1.6-5.4L5 9l5.4-1.6z M5 17l.8 2.2L8 20l-2.2.8L5 23l-.8-2.2L2 20l2.2-.8z",
 }
 
 /** Build an inline SVG icon element. */
@@ -53,7 +67,7 @@ export function icon(name, className) {
 	const svg = document.createElementNS(NS, "svg")
 	svg.setAttribute("viewBox", "0 0 24 24")
 	svg.setAttribute("aria-hidden", "true")
-	if (className) svg.setAttribute("class", className)
+	svg.setAttribute("class", className ? `icon ${className}` : "icon")
 	const path = document.createElementNS(NS, "path")
 	path.setAttribute("d", ICONS[name] ?? ICONS.dot)
 	svg.append(path)
@@ -68,6 +82,47 @@ export function hasIcon(name) {
 export function setIcon(element, name, className) {
 	if (!element) return
 	element.replaceChildren(icon(name, className))
+}
+
+// ---------------------------------------------------------------- authored marks
+
+function svgRoot(viewBox, className) {
+	const svg = document.createElementNS(NS, "svg")
+	svg.setAttribute("viewBox", viewBox)
+	svg.setAttribute("aria-hidden", "true")
+	svg.setAttribute("class", className ? `icon ${className}` : "icon")
+	return svg
+}
+
+function path(d, attrs = {}) {
+	const node = document.createElementNS(NS, "path")
+	node.setAttribute("d", d)
+	for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value)
+	return node
+}
+
+/** The Dirac mark: a chamfered plate with a bolt cut into it. */
+export function brandMark() {
+	const svg = svgRoot("0 0 24 24", "brand-mark-svg")
+	svg.append(
+		path("M6 2h10l4 4v16H6z", { fill: "var(--edge)", stroke: "none" }),
+		path("M16 2v4h4", { fill: "none", stroke: "var(--accent)", "stroke-width": "1.6", "stroke-linejoin": "round" }),
+		path("M13.6 6.4L8.4 13.4h3.3l-1 4.6 5.2-7h-3.3z", { fill: "var(--accent)", stroke: "none" }),
+	)
+	return svg
+}
+
+/** Empty-state plate: a comic panel with a burst and a bolt. */
+export function emptyArt() {
+	const svg = svgRoot("0 0 120 80", "empty-art")
+	svg.append(
+		path("M6 10h96l12 12v48H6z", { fill: "var(--bg-2)", stroke: "var(--line-2)", "stroke-width": "1.5" }),
+		path("M102 10v12h12", { fill: "none", stroke: "var(--line-2)", "stroke-width": "1.5", "stroke-linejoin": "round" }),
+		path("M20 22h40 M20 32h56 M20 42h30", { fill: "none", stroke: "var(--line)", "stroke-width": "3", "stroke-linecap": "round" }),
+		path("M84 26l4 9 9 1-7 6 2 9-8-5-8 5 2-9-7-6 9-1z", { fill: "var(--accent)", stroke: "none" }),
+		path("M84 44l-9 14h6l-2 10 9-14h-6z", { fill: "var(--bg-1)", stroke: "none", opacity: "0.9" }),
+	)
+	return svg
 }
 
 // ---------------------------------------------------------------- file icons

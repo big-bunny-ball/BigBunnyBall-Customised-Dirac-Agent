@@ -163,3 +163,65 @@ export function readFileText(input, maxBytes = 1_000_000) {
 		fs.closeSync(handle)
 	}
 }
+
+const INDEX_TTL_MS = 15_000
+const indexCache = new Map()
+
+/** Walk the project once and keep the file list for a short while; typing filters this index. */
+function fileIndex(base, { maxDepth = 6, maxEntries = 6000 } = {}) {
+	const cached = indexCache.get(base)
+	if (cached && Date.now() - cached.builtAt < INDEX_TTL_MS) return cached.entries
+
+	const entries = []
+	const queue = [{ dir: base, depth: 0 }]
+	let scanned = 0
+	while (queue.length && scanned < maxEntries) {
+		const { dir, depth } = queue.shift()
+		let dirents
+		try {
+			dirents = fs.readdirSync(dir, { withFileTypes: true })
+		} catch {
+			continue
+		}
+		for (const dirent of dirents) {
+			if (IGNORED.has(dirent.name)) continue
+			scanned += 1
+			if (scanned > maxEntries) break
+			const full = path.join(dir, dirent.name)
+			if (dirent.isDirectory()) {
+				if (depth < maxDepth) queue.push({ dir: full, depth: depth + 1 })
+				continue
+			}
+			if (!dirent.isFile()) continue
+			entries.push({
+				name: dirent.name,
+				path: full,
+				relative: path.relative(base, full).split(path.sep).join("/"),
+				type: "file",
+			})
+		}
+	}
+	indexCache.set(base, { builtAt: Date.now(), entries })
+	return entries
+}
+
+/** Bounded recursive file search for the composer's @ picker. */
+export function searchFiles(root, query = "", { limit = 40, maxDepth = 6, maxEntries = 6000 } = {}) {
+	const base = path.resolve(root ?? "")
+	if (!fs.existsSync(base) || !fs.statSync(base).isDirectory()) {
+		throw new Error(`Not a directory: ${base}`)
+	}
+	const needle = String(query ?? "").trim().toLowerCase()
+	const all = fileIndex(base, { maxDepth, maxEntries })
+	const results = needle ? all.filter((entry) => entry.relative.toLowerCase().includes(needle)) : all.slice()
+
+	const score = (entry) => {
+		if (!needle) return entry.relative.length / 100
+		const entryBase = entry.name.toLowerCase()
+		if (entryBase.startsWith(needle)) return 0
+		if (entryBase.includes(needle)) return 1
+		return 2 + entry.relative.length / 100
+	}
+	results.sort((a, b) => score(a) - score(b) || a.relative.localeCompare(b.relative))
+	return { root: base, query: needle, entries: results.slice(0, limit) }
+}

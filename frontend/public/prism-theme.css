@@ -1,28 +1,51 @@
-/* Syntax highlighting theme (placeholder, modelled on the Zed screenshot palette). */
+/* Syntax colours, one set per theme. */
+
+:root {
+	--syn-kw: #ff5a8a;
+	--syn-str: #d9ff3a;
+	--syn-num: #2fd6ff;
+	--syn-fn: #7ad7ff;
+	--syn-com: #6b7399;
+	--syn-type: #ffb224;
+	--syn-punct: #b9c0dd;
+	--syn-tag: #ff3d2e;
+}
+
+html[data-theme="zed"] {
+	--syn-kw: #b0155a;
+	--syn-str: #3d6b00;
+	--syn-num: #0b6f8f;
+	--syn-fn: #0b5f8a;
+	--syn-com: #7b7f92;
+	--syn-type: #9a5b00;
+	--syn-punct: #4b5068;
+	--syn-tag: #c2251a;
+}
 
 code[class*="language-"],
 pre[class*="language-"] {
-	color: #d6deeb;
-	direction: ltr;
-	text-align: left;
+	color: var(--code-fg);
+	background: none;
+	font-family: var(--font-mono);
+	font-size: var(--fs-sm);
+	tab-size: 4;
+	hyphens: none;
 	white-space: pre;
 	word-spacing: normal;
 	word-break: normal;
 	line-height: 1.55;
-	tab-size: 4;
-	hyphens: none;
 }
 
 .token.comment,
 .token.prolog,
 .token.doctype,
 .token.cdata {
-	color: #6f7f9a;
+	color: var(--syn-com);
 	font-style: italic;
 }
 
 .token.punctuation {
-	color: #9aa7bd;
+	color: var(--syn-punct);
 }
 
 .token.property,
@@ -30,12 +53,12 @@ pre[class*="language-"] {
 .token.constant,
 .token.symbol,
 .token.deleted {
-	color: #7fd1c7;
+	color: var(--syn-tag);
 }
 
 .token.boolean,
 .token.number {
-	color: #f0a878;
+	color: var(--syn-num);
 }
 
 .token.selector,
@@ -44,37 +67,36 @@ pre[class*="language-"] {
 .token.char,
 .token.builtin,
 .token.inserted {
-	color: #b8d68a;
+	color: var(--syn-str);
 }
 
 .token.operator,
 .token.entity,
-.token.url,
-.language-css .token.string,
-.style .token.string {
-	color: #8fb8ff;
+.token.url {
+	color: var(--syn-punct);
 }
 
 .token.atrule,
 .token.attr-value,
 .token.keyword {
-	color: #9d8cff;
+	color: var(--syn-kw);
+	font-weight: 700;
 }
 
 .token.function,
 .token.class-name {
-	color: #6fb3ff;
+	color: var(--syn-fn);
 }
 
 .token.regex,
 .token.important,
 .token.variable {
-	color: #f2c14e;
+	color: var(--syn-type);
 }
 
 .token.important,
 .token.bold {
-	font-weight: 600;
+	font-weight: 700;
 }
 
 .token.italic {

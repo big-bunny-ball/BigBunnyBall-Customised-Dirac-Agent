@@ -28,6 +28,8 @@ export function initPanels(app) {
 	let extQuery = ""
 	let extData = null
 	const rowsByPath = new Map()
+	const ruleCache = new Map()
+	let previewToken = 0
 
 	setIcon($("#files-icon"), "folder")
 	setIcon(refreshBtn, "refresh")
@@ -103,6 +105,7 @@ export function initPanels(app) {
 
 	// ---------- editor ----------
 	async function openFile(path) {
+		app.togglePane?.("editor", true)
 		const existing = app.state.openFiles.find((file) => file.path === path)
 		if (existing) {
 			app.state.activeFile = path
@@ -242,28 +245,66 @@ export function initPanels(app) {
 			: "Global rule in the frontend's own Rules folder."
 	}
 
+	/** Rendered markdown of a rule document, fetched once per path. */
+	async function ruleMarkdown(item) {
+		if (!item?.path) return null
+		if (ruleCache.has(item.path)) return ruleCache.get(item.path)
+		let html = null
+		try {
+			const file = await api.get(`/api/fs/read?path=${encodeURIComponent(item.path)}`)
+			html = renderMarkdown(file.content ?? "")
+		} catch {
+			html = null
+		}
+		ruleCache.set(item.path, html)
+		return html
+	}
+
 	function showPreview(kind, item) {
-		for (const row of extList.querySelectorAll(".ext-row")) row.classList.toggle("active", row.dataset.id === item.id)
-		extPreview.replaceChildren(
+		for (const row of extList.querySelectorAll(".ext-card")) row.classList.toggle("active", row.dataset.id === item.id)
+		const body = el("div", { class: "pv-body" }, previewText(kind, item))
+		const nodes = [
 			el("div", { class: "pv-title" }, kind === "rule" ? `${item.name}.md` : item.name),
 			el("div", { class: "pv-sub" }, item.path ?? item.origin ?? ""),
-			el("div", { class: "pv-body" }, previewText(kind, item)),
-			item.modifiedAt ? el("div", { class: "pv-sub" }, `Edited ${formatDateTime(item.modifiedAt)}`) : null,
-		)
+			body,
+		]
+		if (item.modifiedAt) nodes.push(el("div", { class: "pv-sub" }, `Edited ${formatDateTime(item.modifiedAt)}`))
+		extPreview.replaceChildren(...nodes)
+		if (kind !== "rule") return
+		const token = ++previewToken
+		ruleMarkdown(item).then((html) => {
+			if (!html || token !== previewToken) return
+			body.replaceChildren(el("div", { class: "md pv-md", html }))
+		})
 	}
 
 	function extRow(kind, item) {
-		const row = el(
+		const enabled = item.enabled !== false
+		const card = el(
 			"div",
-			{ class: `ext-row ${item.enabled === false ? "off" : ""}`, tabindex: "0" },
-			el("span", { class: "ext-name" }, kind === "rule" ? `${item.name}.md` : item.name),
-			el("span", { class: "ext-origin" }, item.origin ?? item.source ?? ""),
-			switchControl(kind, item),
+			{ class: `ext-card ${enabled ? "on" : "off"}`, tabindex: "0", dataset: { id: item.id, kind } },
+			el(
+				"div",
+				{ class: "ext-card-top" },
+				el("span", { class: "ext-card-icon" }, icon(kind === "skill" ? "star" : kind === "tool" ? "bolt" : "rule")),
+				el(
+					"div",
+					{},
+					el("div", { class: "ext-card-name" }, kind === "rule" ? `${item.name}.md` : item.name),
+					el("div", { class: "ext-card-origin" }, item.origin ?? item.source ?? ""),
+				),
+			),
+			el("div", { class: "ext-card-desc" }, previewText(kind, item)),
+			el(
+				"div",
+				{ class: "ext-card-foot" },
+				el("span", { class: "ext-card-state" }, item.toggleable === false ? "Read-only" : enabled ? "Enabled" : "Disabled"),
+				switchControl(kind, item),
+			),
 		)
-		row.dataset.id = item.id
-		row.addEventListener("mouseenter", () => showPreview(kind, item))
-		row.addEventListener("focus", () => showPreview(kind, item))
-		return row
+		card.addEventListener("mouseenter", () => showPreview(kind, item))
+		card.addEventListener("focus", () => showPreview(kind, item))
+		return card
 	}
 
 	function section(title, iconName, rows) {
@@ -272,7 +313,7 @@ export function initPanels(app) {
 			"div",
 			{ class: "ext-section" },
 			el("div", { class: "ext-section-head" }, icon(iconName), el("span", {}, title), el("span", { class: "count" }, String(rows.length))),
-			...rows,
+			el("div", { class: "ext-grid" }, ...rows),
 		)
 	}
 
@@ -302,6 +343,7 @@ export function initPanels(app) {
 	}
 
 	async function loadExtensions() {
+		ruleCache.clear()
 		try {
 			extData = await api.get("/api/extensions")
 		} catch (error) {

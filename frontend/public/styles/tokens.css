@@ -1,157 +1,207 @@
-/* Design tokens. Two themes share one variable set:
-   [data-theme="zed"] keeps the calm, flat Zed-like look; [data-theme="hud"] is the game HUD skin. */
+/* Design tokens: fonts, palette, skins, type scale, shape and motion. */
 
 @font-face {
-	font-family: "Chakra Petch";
-	src: url("../vendor/fonts/ChakraPetch-Regular.ttf") format("truetype");
-	font-weight: 400;
-	font-style: normal;
-	font-display: swap;
-}
-@font-face {
-	font-family: "Chakra Petch";
-	src: url("../vendor/fonts/ChakraPetch-Medium.ttf") format("truetype");
-	font-weight: 500;
-	font-style: normal;
-	font-display: swap;
-}
-@font-face {
-	font-family: "Chakra Petch";
-	src: url("../vendor/fonts/ChakraPetch-SemiBold.ttf") format("truetype");
+	font-family: "Barlow Condensed";
+	src: url("../vendor/fonts/BarlowCondensed-SemiBold.ttf") format("truetype");
 	font-weight: 600;
 	font-style: normal;
 	font-display: swap;
 }
 @font-face {
-	font-family: "Chakra Petch";
-	src: url("../vendor/fonts/ChakraPetch-Bold.ttf") format("truetype");
+	font-family: "Barlow Condensed";
+	src: url("../vendor/fonts/BarlowCondensed-Bold.ttf") format("truetype");
 	font-weight: 700;
 	font-style: normal;
+	font-display: swap;
+}
+@font-face {
+	font-family: "Barlow Condensed";
+	src: url("../vendor/fonts/BarlowCondensed-ExtraBold.ttf") format("truetype");
+	font-weight: 800;
+	font-style: normal;
+	font-display: swap;
+}
+@font-face {
+	font-family: "Barlow Condensed";
+	src: url("../vendor/fonts/BarlowCondensed-ExtraBoldItalic.ttf") format("truetype");
+	font-weight: 800;
+	font-style: italic;
+	font-display: swap;
+}
+@font-face {
+	font-family: "Barlow";
+	src: url("../vendor/fonts/Barlow-Regular.ttf") format("truetype");
+	font-weight: 400;
+	font-display: swap;
+}
+@font-face {
+	font-family: "Barlow";
+	src: url("../vendor/fonts/Barlow-Medium.ttf") format("truetype");
+	font-weight: 500;
+	font-display: swap;
+}
+@font-face {
+	font-family: "Barlow";
+	src: url("../vendor/fonts/Barlow-SemiBold.ttf") format("truetype");
+	font-weight: 600;
+	font-display: swap;
+}
+@font-face {
+	font-family: "Barlow";
+	src: url("../vendor/fonts/Barlow-Bold.ttf") format("truetype");
+	font-weight: 700;
 	font-display: swap;
 }
 @font-face {
 	font-family: "JetBrains Mono";
 	src: url("../vendor/fonts/JetBrainsMono-Variable.ttf") format("truetype");
 	font-weight: 100 800;
-	font-style: normal;
+	font-display: swap;
+}
+@font-face {
+	font-family: "Bricolage Grotesque";
+	src: url("../vendor/fonts/BricolageGrotesque-Variable.ttf") format("truetype");
+	font-weight: 200 800;
+	font-display: swap;
+}
+@font-face {
+	font-family: "Big Shoulders Display";
+	src: url("../vendor/fonts/BigShouldersDisplay-Variable.ttf") format("truetype");
+	font-weight: 100 900;
 	font-display: swap;
 }
 
 :root {
-	/* type scale (bumped from the first pass: the 13px base was too small) */
+	/* Ink ramp */
+	--ink: #080b16;
+	--ink-2: #0d1124;
+	--ink-3: #141a36;
+	--ink-4: #1c2348;
+	--line: #27305e;
+	--line-2: #39437a;
+	--edge: #03050b;
+
+	/* Paper */
+	--paper: #f4f0e4;
+	--paper-2: #e4dfcf;
+	--paper-ink: #0a0d1a;
+
+	/* Text ramp */
+	--text: #f4f0e4;
+	--text-dim: #c6cbe2;
+	--muted: #8f97bd;
+	--faint: #5f678f;
+
+	/* Signal colours */
+	--volt: #d9ff3a;
+	--blaze: #ff3d2e;
+	--cryo: #2fd6ff;
+	--ok: #4be39b;
+	--warn: #ffb224;
+	--danger: #ff3d2e;
+	--info: #2fd6ff;
+
+	/* Skin (swapped by html[data-skin]) */
+	--accent: var(--volt);
+	--accent-ink: #0a0d1a;
+	--hot: var(--blaze);
+	--cool: var(--cryo);
+
+	/* Surfaces */
+	--bg: var(--ink);
+	--bg-1: var(--ink-2);
+	--bg-2: var(--ink-3);
+	--bg-3: var(--ink-4);
+	--panel: var(--ink-2);
+	--panel-2: var(--ink-3);
+	--code-bg: #05070f;
+	--code-fg: #f1eee2;
+	--scrim: rgba(4, 6, 14, 0.78);
+
+	/* Shape */
+	--outline: 2px;
+	--shadow: 4px 4px 0 var(--edge);
+	--shadow-sm: 2px 2px 0 var(--edge);
+	--shadow-hot: 4px 4px 0 var(--hot);
+	--shadow-accent: 4px 4px 0 var(--accent);
+	--skew: -12deg;
+	--r-sm: 2px;
+	--r-md: 4px;
+	--r-lg: 6px;
+
+	/* Type */
+	--font-display: "Barlow Condensed", "Barlow", sans-serif;
+	--font-ui: "Barlow", system-ui, sans-serif;
+	--font-mono: "JetBrains Mono", ui-monospace, monospace;
+	--font-reply: "Bricolage Grotesque", "Barlow", sans-serif;
 	--fs-2xs: 11px;
 	--fs-xs: 12px;
-	--fs-sm: 13px;
-	--fs-base: 14px;
+	--fs-sm: 13.5px;
 	--fs-md: 15px;
 	--fs-lg: 17px;
 	--fs-xl: 21px;
 	--fs-2xl: 28px;
-
-	/* spacing */
-	--sp-1: 4px;
-	--sp-2: 6px;
-	--sp-3: 8px;
-	--sp-4: 12px;
-	--sp-5: 16px;
-	--sp-6: 22px;
-	--sp-7: 30px;
-
-	/* layout */
-	--topbar-h: 44px;
-	--w-sessions: 280px;
-	--w-editor: 38%;
-	--w-files: 260px;
-
-	/* shape */
-	--r-sm: 6px;
-	--r-md: 9px;
-	--r-lg: 14px;
-	--outline: 1px;
-	--edge: #272d3a;
-	--edge-soft: #272d3a;
-	--shadow-x: 0px;
-	--shadow-y: 0px;
-	--shadow-blur: 24px;
-	--skew: 0deg;
-
-	--ease-out: cubic-bezier(0.2, 0.9, 0.2, 1);
-	--ease-snap: cubic-bezier(0.2, 1.4, 0.3, 1);
-}
-
-/* ------------------------------------------------------------------ Zed */
-html[data-theme="zed"] {
-	--bg: #14171d;
-	--bg-1: #181c24;
-	--bg-2: #1e232d;
-	--bg-3: #252b38;
-	--panel: #181c24;
-	--panel-2: #1e232d;
-	--line: #272d3a;
-	--line-strong: #343c4d;
-	--ink: #0c0e13;
-	--edge: #272d3a;
-	--edge-soft: #272d3a;
-	--text: #d8dce4;
-	--text-dim: #b4bbc9;
-	--muted: #8a93a6;
-	--faint: #5f687a;
-	--accent: #4c8dff;
-	--accent-2: #7aa7ff;
-	--accent-ink: #ffffff;
-	--accent-soft: rgba(76, 141, 255, 0.16);
-	--ok: #57c98a;
-	--warn: #f0b354;
-	--danger: #ef6b73;
-	--info: #6fc3ff;
-	--violet: #9d8cff;
-	--shadow: rgba(0, 0, 0, 0.45);
-	--font-ui: "Inter", "Segoe UI", system-ui, -apple-system, "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", sans-serif;
-	--font-display: var(--font-ui);
-	--font-mono: "Cascadia Code", "JetBrains Mono", Consolas, "SF Mono", "Microsoft YaHei UI", monospace;
-	--label-transform: none;
-	--label-tracking: 0;
-}
-
-/* ------------------------------------------------------------------ HUD */
-html[data-theme="hud"] {
-	--bg: #070a11;
-	--bg-1: #0c111b;
-	--bg-2: #111827;
-	--bg-3: #182133;
-	--panel: #0f1522;
-	--panel-2: #141c2c;
-	--line: #24304a;
-	--line-strong: #35466a;
-	--ink: #02040a;
-	--edge: #02040a;
-	--edge-soft: #1c2740;
-	--text: #eaf0ff;
-	--text-dim: #b9c6e4;
-	--muted: #8494b8;
-	--faint: #55648a;
-	--accent: #ffc400;
-	--accent-2: #31e6ff;
-	--accent-ink: #0a0d14;
-	--accent-soft: rgba(255, 196, 0, 0.16);
-	--ok: #3dffb0;
-	--warn: #ffb020;
-	--danger: #ff3d6e;
-	--info: #31e6ff;
-	--violet: #b58cff;
-	--shadow: #02040a;
-	--font-ui: "Chakra Petch", "Bahnschrift", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
-	--font-display: "Chakra Petch", "Bahnschrift", "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", sans-serif;
-	--font-mono: "JetBrains Mono", "Cascadia Code", Consolas, "Microsoft YaHei UI", monospace;
+	--fs-3xl: 44px;
+	--chat-font-size: 16px;
+	--label-tracking: 0.14em;
 	--label-transform: uppercase;
-	--label-tracking: 0.09em;
 
-	--r-sm: 2px;
-	--r-md: 3px;
-	--r-lg: 4px;
-	--outline: 2px;
-	--shadow-x: 4px;
-	--shadow-y: 4px;
-	--shadow-blur: 0px;
-	--skew: -9deg;
+	/* Motion */
+	--ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+	--ease-pop: cubic-bezier(0.34, 1.56, 0.64, 1);
+	--dur-1: 120ms;
+	--dur-2: 220ms;
+	--dur-3: 420ms;
+
+	/* Layout */
+	--topbar-h: 52px;
+	--w-sessions: 304px;
+	--w-editor: 34%;
+	--w-files: 284px;
+	--z-base: 1;
+	--z-hud: 5;
+	--z-props: 6;
+	--z-sticky: 20;
+	--z-popover: 40;
+	--z-window: 60;
+	--z-modal: 80;
+	--z-toast: 90;
+}
+
+html[data-skin="blaze"] {
+	--accent: #ff5a36;
+	--accent-ink: #16060a;
+	--hot: var(--cryo);
+	--cool: var(--volt);
+}
+
+html[data-skin="cryo"] {
+	--accent: var(--cryo);
+	--accent-ink: #04131c;
+	--hot: var(--volt);
+	--cool: var(--blaze);
+}
+
+/* Calm light alternative (Slate Paper). */
+html[data-theme="zed"] {
+	--ink: #f4f0e4;
+	--ink-2: #ebe6d8;
+	--ink-3: #e0dacb;
+	--ink-4: #d3ccbb;
+	--line: #c9c1ae;
+	--line-2: #a89f8a;
+	--edge: #14172a;
+	--text: #14172a;
+	--text-dim: #3a4058;
+	--muted: #6a7088;
+	--faint: #8c91a6;
+	--accent: #14172a;
+	--accent-ink: #f4f0e4;
+	--hot: var(--blaze);
+	--paper: #14172a;
+	--paper-2: #2a2f47;
+	--paper-ink: #f4f0e4;
+	--code-bg: #f7f4ea;
+	--code-fg: #14172a;
+	--scrim: rgba(20, 23, 42, 0.55);
 }

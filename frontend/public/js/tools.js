@@ -1,8 +1,9 @@
 // Tool call presentation: one descriptor per tool family, real diffs for edits, terminal
 // blocks for commands, key/value rows for searches. Returns DOM, never HTML strings.
 
-import { el } from "./util.js"
+import { basename, el, highlight } from "./util.js"
 import { diffLines, extractDiffSection, parseLooseDiff } from "./diff.js"
+import { codeActionsNode, codeBlockNode, detectLanguage, languageForPath } from "./codeblock.js"
 
 const MAX_TEXT = 20_000
 const MAX_DIFF_ROWS = 400
@@ -147,24 +148,29 @@ export function toolTitle(item) {
 	}
 }
 
-function rowNode(row, numbers) {
+function rowNode(row, numbers, language) {
 	if (row.type === "hunk") return el("div", { class: "diff-row hunk" }, el("span", { class: "tx" }, row.text))
+	const text =
+		language && language !== "plain"
+			? el("span", { class: "tx", html: highlight(row.text, language) })
+			: el("span", { class: "tx" }, row.text)
 	return el(
 		"div",
 		{ class: `diff-row ${row.type}` },
 		el("span", { class: "ln" }, numbers ? (row.oldNo ?? "") : ""),
 		el("span", { class: "ln" }, numbers ? (row.newNo ?? "") : ""),
 		el("span", { class: "mk" }, row.type === "add" ? "+" : row.type === "del" ? "-" : " "),
-		el("span", { class: "tx" }, row.text),
+		text,
 	)
 }
 
 function diffNode(path, diff, { numbers = true } = {}) {
 	const rows = diff?.rows ?? []
 	const shown = rows.slice(0, MAX_DIFF_ROWS)
+	const language = languageForPath(path)
 	const wrap = el(
 		"div",
-		{ class: "diff" },
+		{ class: "code-block diff wrap" },
 		el(
 			"div",
 			{ class: "diff-head" },
@@ -175,8 +181,9 @@ function diffNode(path, diff, { numbers = true } = {}) {
 				el("span", { class: "add" }, `+${diff?.added ?? 0}`),
 				el("span", { class: "del" }, `-${diff?.removed ?? 0}`),
 			),
+			codeActionsNode({ wrap: true }),
 		),
-		...shown.map((row) => rowNode(row, numbers)),
+		...shown.map((row) => rowNode(row, numbers, language)),
 	)
 	if (rows.length > shown.length) {
 		wrap.append(el("div", { class: "diff-row hunk" }, el("span", { class: "tx" }, `… ${rows.length - shown.length} more lines`)))
@@ -195,19 +202,28 @@ function kvNode(pairs) {
 
 function jsonNode(value) {
 	const text = typeof value === "string" ? value : JSON.stringify(value, null, 2)
-	return el("pre", { class: "tool-json" }, clip(text))
+	return codeBlockNode(clip(text), "json", { extraClass: "tool-code" })
 }
 
-function textNode(text) {
-	return el("pre", { class: "tool-json" }, clip(text))
+function textNode(text, language) {
+	const value = clip(text)
+	return codeBlockNode(value, language ?? detectLanguage(value), { extraClass: "tool-code" })
 }
 
 function terminalNode(commands, output) {
-	const wrap = el("div", { class: "term" })
+	const wrap = el("div", { class: "code-block term" })
+	wrap.append(el("div", { class: "code-head" }, el("span", { class: "code-lang" }, "shell"), codeActionsNode()))
 	for (const command of commands) {
-		wrap.append(el("div", { class: "term-cmd" }, el("span", { class: "prompt" }, "$"), el("span", {}, command)))
+		wrap.append(
+			el(
+				"div",
+				{ class: "term-cmd" },
+				el("span", { class: "prompt" }, "$"),
+				el("code", { class: "language-bash", html: highlight(command, "bash") }),
+			),
+		)
 	}
-	if (output) wrap.append(el("pre", { class: "term-out" }, clip(output)))
+	if (output) wrap.append(el("pre", { class: "code-pre term-out" }, el("code", { class: "language-plain" }, clip(output))))
 	return wrap
 }
 
@@ -252,7 +268,7 @@ export function buildToolBody(item) {
 
 	if (name === "read_file") {
 		fragment.append(kvNode([["paths", pathsOf(input).join(", ")]]))
-		if (output) fragment.append(textNode(output))
+		if (output) fragment.append(textNode(output, languageForPath(pathsOf(input)[0])))
 		return fragment
 	}
 
@@ -339,4 +355,54 @@ export function toolBodyIsLong(item) {
 	const diff = firstDiff(item)
 	if (diff && diff.rows.length > 12) return true
 	return outputText(item).length > 700
+}
+
+/** Natural-language summary of a tool call, worded the way Zed words its rows. */
+export function describeTool(item) {
+	const name = item.name ?? "tool"
+	const input = item.rawInput && typeof item.rawInput === "object" ? item.rawInput : null
+	const status = item.status ?? "pending"
+	const path = pathOf(input)
+	const file = path ? basename(path) : null
+	const target = file ?? path ?? "file"
+	const done = status === "completed" || status === "failed"
+	const verb = (past, present) => (done ? past : present)
+
+	if (name === "execute_command") {
+		const commands = commandsOf(input)
+		return { kind: "run", icon: "terminal", text: commands.join(" && ") || item.title || "command", path: null }
+	}
+	if (name.startsWith("mcp_")) {
+		const server = name.slice(4)
+		const tool = input?.tool ?? input?.name ?? ""
+		return { kind: "tool", icon: "globe", text: tool ? `${server}: ${tool}` : server, path: null }
+	}
+	if (name === "edit_file" || name === "edit_ast") {
+		const edits = editsOf(input).length
+		const count = edits ? ` — ${edits} edit${edits === 1 ? "" : "s"} applied` : ""
+		return { kind: "file", icon: "edit", text: `${verb("Edited", "Editing")} ${target}${count}`, path }
+	}
+	if (name === "write_to_file") return { kind: "file", icon: "file", text: `${verb("Wrote", "Writing")} ${target}`, path }
+	if (name === "read_file") {
+		const from = Number(input?.start_line ?? input?.startLine ?? 0)
+		const to = Number(input?.end_line ?? input?.endLine ?? 0)
+		const range = from && to ? ` lines ${from}-${to}` : ""
+		const text = range ? `${verb("Read", "Reading")}${range} from ${target}` : `${verb("Read", "Reading")} ${target}`
+		return { kind: "file", icon: "file", text, path }
+	}
+	if (name === "delete_file" || name === "delete") return { kind: "file", icon: "trash", text: `${verb("Deleted", "Deleting")} ${target}`, path }
+	if (name === "search_files") {
+		const regex = input?.regex ? ` /${input.regex}/` : " matches"
+		const where = pathsOf(input).join(", ") || "the workspace"
+		return { kind: "search", icon: "search", text: `${verb("Searched", "Searching")} ${where} for${regex}`, path }
+	}
+	if (name === "list_files") return { kind: "search", icon: "folder", text: `${verb("Listed", "Listing")} ${path ?? "the workspace"}`, path }
+	if (name === "use_skill") return { kind: "skill", icon: "star", text: `${verb("Used", "Using")} skill ${input?.skill_name ?? ""}`.trim(), path: null }
+	if (name === "subagents") {
+		const count = Array.isArray(input?.assignments) ? input.assignments.length : 0
+		const text = count ? `${verb("Spawned", "Spawning")} ${count} agent${count === 1 ? "" : "s"}` : `${verb("Spawned", "Spawning")} agents`
+		return { kind: "tool", icon: "grid", text, path: null }
+	}
+	if (name === "respond") return { kind: "other", icon: "sparkle", text: item.title || "Task completed", path: null }
+	return { kind: "other", icon: toolIconName(name), text: item.title || name, path }
 }

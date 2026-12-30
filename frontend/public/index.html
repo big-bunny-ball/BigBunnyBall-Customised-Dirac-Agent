@@ -12,7 +12,7 @@
 		<link rel="stylesheet" href="./styles/components.css" />
 		<link rel="stylesheet" href="./styles/chat.css" />
 		<link rel="stylesheet" href="./styles/panels.css" />
-		<link rel="stylesheet" href="./styles/hud.css" />
+		<link rel="stylesheet" href="./styles/skin.css" />
 		<link rel="stylesheet" href="./prism-theme.css" />
 	</head>
 	<body>
@@ -31,10 +31,14 @@
 			<header class="topbar">
 				<div class="topbar-left">
 					<button class="icon-btn" id="toggle-sessions" title="Toggle sessions pane (Ctrl+B)" aria-label="Toggle sessions pane"></button>
-					<div class="brand"><span class="brand-mark"></span>DIRAC</div>
+					<div class="brand"><span class="brand-mark" id="brand-mark"></span>DIRAC</div>
 					<div class="crumbs" id="crumbs"></div>
 				</div>
 				<div class="topbar-right">
+					<div class="readout" id="readout" title="Frames per second"><span>FPS <b id="ro-fps">60</b></span></div>
+					<button class="icon-btn" id="settings-btn" title="Settings" aria-label="Settings" aria-haspopup="dialog"></button>
+					<div class="popover" id="settings-popover" hidden></div>
+					<div class="skins" id="skins" title="Skin"><button type="button" class="skin-btn active" data-skin="volt" aria-label="Volt skin"></button><button type="button" class="skin-btn" data-skin="blaze" aria-label="Blaze skin"></button><button type="button" class="skin-btn" data-skin="cryo" aria-label="Cryo skin"></button></div>
 					<div class="status-pill" id="status-pill" data-state="idle">idle</div>
 					<button class="icon-btn" id="toggle-theme" title="Switch theme (Zed / HUD)" aria-label="Switch theme"></button>
 					<button class="icon-btn" id="toggle-chat-expand" title="Expand chat (Ctrl+Shift+E)" aria-label="Expand chat"></button>
@@ -62,8 +66,26 @@
 				<section class="pane pane-chat" id="pane-chat">
 					<div class="chat-head" id="chat-head"></div>
 					<div class="messages" id="messages"></div>
+					<div class="stage" id="stage">
+						<div class="stage-head">
+							<div class="stage-title">No session<br />selected</div>
+							<div class="stage-sub">Pick a thread on the left, or start a new one. Grab the chips, click the core.</div>
+						</div>
+						<div class="stage-core" id="stage-core"><span class="stage-tag">Core</span><span class="stage-hint">Click to power up</span></div>
+						<div class="stage-bin" id="stage-bin">
+							<span class="stage-tag">Toolbox</span>
+							<div class="bin-tools">
+								<button type="button" class="btn small" id="bin-shake">Shake</button>
+								<button type="button" class="btn small" id="bin-zero">Zero-G</button>
+								<button type="button" class="btn small" id="bin-reset">Reset</button>
+							</div>
+						</div>
+					</div>
 					<form class="composer" id="composer" autocomplete="off">
-						<textarea id="prompt" rows="3" placeholder="Ask Dirac…  (Enter to send, Shift+Enter for a new line)"></textarea>
+						<div class="composer-input">
+							<div class="prompt-highlight" id="prompt-highlight" aria-hidden="true"></div>
+							<textarea id="prompt" rows="3" placeholder="Ask Dirac…  (Enter to send, Shift+Enter for a new line)"></textarea>
+						</div>
 						<div class="composer-bar">
 							<div class="composer-left">
 								<button type="button" class="icon-btn" id="attach-btn" title="Add file reference" aria-label="Add file reference"></button>
@@ -79,6 +101,7 @@
 								<select id="model-select" class="select" title="Model"></select>
 							</div>
 							<div class="composer-right">
+								<button type="button" class="icon-btn" id="expand-input" title="Expand the prompt" aria-label="Expand the prompt"></button>
 								<button type="button" class="icon-btn" id="options-btn" title="Agent options" aria-label="Agent options"></button>
 								<button type="button" class="btn ghost" id="stop-btn" hidden>Stop</button>
 								<button type="submit" class="btn primary" id="send-btn">Send</button>
@@ -97,6 +120,7 @@
 								<button type="button" class="menu-row" id="attach-selection">Insert the previewed selection</button>
 							</div>
 						</div>
+						<div class="mention-popover" id="mention-popover" hidden></div>
 					</form>
 				</section>
 				<div class="resizer" data-resize="editor" role="separator" aria-orientation="vertical"></div>
@@ -148,7 +172,7 @@
 		<div class="modal-root" id="modal-root" hidden></div>
 		<div class="context-menu" id="context-menu" hidden></div>
 		<div class="toast-root" id="toast-root"></div>
-		<div class="tooltip" id="tooltip" hidden></div>
+		<div class="tooltip" id="tooltip" role="tooltip"></div>
 
 		<script src="./vendor/prism/prism.js"></script>
 		<script src="./vendor/prism/components/prism-typescript.js"></script>
@@ -182,6 +206,7 @@
 		<script src="./vendor/prism/components/prism-markup-templating.js"></script>
 		<script src="./vendor/prism/components/prism-php.js"></script>
 		<script src="./vendor/prism/components/prism-markdown.js"></script>
+		<script src="./vendor/matter/matter.min.js"></script>
 		<script src="./vendor/gsap/gsap.min.js"></script>
 		<script type="module" src="./js/main.js"></script>
 	</body>

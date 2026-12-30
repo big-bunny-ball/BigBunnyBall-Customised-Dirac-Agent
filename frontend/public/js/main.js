@@ -4,10 +4,12 @@ import { api, connectEvents } from "./api.js"
 import { initChat } from "./chat.js"
 import { initHud } from "./hud.js"
 import { handleMarkdownClick } from "./markdown.js"
+import { initTooltips } from "./tooltip.js"
+import { initSettings } from "./settings.js"
 import { initPanels } from "./panels.js"
 import { initSessions } from "./sessions.js"
 import { $, basename, el, setToastHook, toast } from "./util.js"
-import { setIcon } from "./icons.js"
+import { brandMark, setIcon } from "./icons.js"
 
 const state = {
 	projects: [],
@@ -84,7 +86,9 @@ function initResizers() {
 			const variable = WIDTH_VARIABLES[name]
 			const onMove = (move) => {
 				const delta = move.clientX - startX
-				const width = name === "files" ? startWidth - delta : startWidth + delta
+				// A pane that sits to the right of its handle shrinks when the handle moves right.
+				const paneOnRight = pane.getBoundingClientRect().left > handle.getBoundingClientRect().left
+				const width = paneOnRight ? startWidth - delta : startWidth + delta
 				const clamped = Math.max(180, Math.min(Math.round(window.innerWidth * 0.6), Math.round(width)))
 				document.documentElement.style.setProperty(variable, `${clamped}px`)
 			}
@@ -307,6 +311,9 @@ function onEvent(event) {
 // ------------------------------------------------------------------ boot
 const hud = initHud()
 app.hud = hud
+initTooltips()
+initSettings()
+$("#brand-mark")?.replaceChildren(brandMark())
 setToastHook((node) => hud.toast(node))
 applyTheme(state.theme)
 
@@ -327,6 +334,9 @@ $("#toggle-theme").addEventListener("click", () => applyTheme(state.theme === "h
 
 applyStoredWidths()
 initResizers()
+
+// The editor pane only earns its space once a file is open.
+if (!state.openFiles.length) app.togglePane("editor", false)
 
 document.addEventListener("click", handleMarkdownClick)
 document.addEventListener("keydown", (event) => {
