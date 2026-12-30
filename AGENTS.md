@@ -31,6 +31,9 @@ node frontend/tools/probe-acp.mjs        # print the ACP surface of the spawned 
 - The server has no npm dependencies; keep it that way unless there is a strong reason.
 - The UI is vanilla ES modules in `frontend/public/js`; syntax highlighting uses vendored Prism in `frontend/public/vendor/prism`.
 - Prism components must be loaded in dependency order (for example `prism-markup-templating.js` before `prism-php.js`).
+- Styles live in `frontend/public/styles/`; `tokens.css` holds the type scale and the `zed` and `hud` themes. Fonts, GSAP and the Datapack icon set are vendored under `frontend/public/vendor/` with their licences.
+- Verify UI changes in headed Chrome at 1920x1080. Chrome caches ES modules, so reload with the cache disabled after editing `frontend/public/js` (the scratch CDP drivers in `.tmp/`, which is gitignored, do this).
+- `frontend/public/js/api.js` logs event-handler errors with `console.error`; do not swallow them again, and do not shadow module-level functions with parameters of the same name in `chat.js`.
 
 ## Conventions
 

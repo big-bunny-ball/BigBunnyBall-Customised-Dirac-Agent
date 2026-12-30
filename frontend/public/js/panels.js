@@ -1,7 +1,10 @@
-// Right-hand panes: workspace file tree, code preview with tabs, and the extensions panel.
+// Side panes: workspace tree with themed icons, editor with code/preview modes, and the
+// central extensions window (skills, tools, rules).
 
 import { api } from "./api.js"
 import { $, basename, el, formatDateTime, highlight, toast } from "./util.js"
+import { fileIcon, icon, loadFileIcons, setIcon } from "./icons.js"
+import { renderMarkdown } from "./markdown.js"
 
 export function initPanels(app) {
 	const treeEl = $("#tree")
@@ -9,58 +12,85 @@ export function initPanels(app) {
 	const refreshBtn = $("#tree-refresh")
 	const tabsEl = $("#tabs")
 	const editorBody = $("#editor-body")
-	const extensionsEl = $("#extensions")
-	const extensionsBtn = $("#open-extensions")
+	const toolbar = $("#editor-toolbar")
+	const mdMode = $("#md-mode")
+	const extWindow = $("#ext-window")
+	const extList = $("#ext-list")
+	const extPreview = $("#ext-preview")
+	const extFilters = $("#ext-filters")
+	const extSearch = $("#ext-search")
+	const extClose = $("#ext-close")
+	const extFooter = $("#ext-footer")
 
 	let rootPath = null
+	let mdView = localStorage.getItem("dirac.mdView") === "preview" ? "preview" : "code"
+	let extFilter = "all"
+	let extQuery = ""
+	let extData = null
+	const rowsByPath = new Map()
+
+	setIcon($("#files-icon"), "folder")
+	setIcon(refreshBtn, "refresh")
+	setIcon(extClose, "close")
+	loadFileIcons().then(() => {
+		if (rootPath) refreshTree()
+		renderTabs()
+	})
 
 	// ---------- file tree ----------
 	async function listInto(path, container, depth) {
 		const data = await api.get(`/api/fs/list?path=${encodeURIComponent(path)}`)
-		container.innerHTML = ""
-		for (const entry of data.entries) container.append(row(entry, depth))
+		container.replaceChildren(...data.entries.map((entry) => row(entry, depth)))
 	}
 
 	function row(entry, depth) {
-		const chevron = el("span", { class: "chev" }, entry.type === "dir" ? "▸" : "")
-		const line = el(
-			"div",
-			{ class: `tree-row ${entry.hidden ? "dim" : ""}`, style: `padding-left:${6 + depth * 12}px` },
-			chevron,
-			el("span", { class: `glyph ${entry.type}` }),
-			el("span", { class: "name" }, entry.name),
-		)
+		const isDir = entry.type === "dir"
+		const chevron = el("span", { class: "chev" }, isDir ? icon("chevronRight") : null)
+		let iconNode = fileIcon(entry.name, { dir: isDir, expanded: false })
+		const line = el("div", { class: `tree-row ${entry.hidden ? "dim" : ""}`, role: "treeitem" }, chevron, iconNode, el("span", { class: "name" }, entry.name))
+		line.style.setProperty("--depth", String(depth))
+		rowsByPath.set(entry.path, line)
 		const children = el("div", { class: "tree-children" })
+		const node = el("div", { class: "tree-node" }, line, children)
+		if (isDir) line.setAttribute("aria-expanded", "false")
+
 		line.addEventListener("click", async () => {
-			if (entry.type === "dir") {
-				if (children.dataset.loaded) {
-					children.hidden = !children.hidden
-					chevron.textContent = children.hidden ? "▸" : "▾"
-					return
-				}
-				children.dataset.loaded = "1"
-				chevron.textContent = "▾"
-				try {
-					await listInto(entry.path, children, depth + 1)
-				} catch (error) {
-					toast(error.message, "error")
-				}
+			if (!isDir) {
+				openFile(entry.path)
 				return
 			}
-			openFile(entry.path)
+			if (children.dataset.loaded) {
+				children.hidden = !children.hidden
+				line.setAttribute("aria-expanded", String(!children.hidden))
+				iconNode.replaceWith((iconNode = fileIcon(entry.name, { dir: true, expanded: !children.hidden })))
+				return
+			}
+			children.dataset.loaded = "1"
+			line.setAttribute("aria-expanded", "true")
+			iconNode.replaceWith((iconNode = fileIcon(entry.name, { dir: true, expanded: true })))
+			try {
+				await listInto(entry.path, children, depth + 1)
+			} catch (error) {
+				toast(error.message, "error")
+			}
 		})
-		return el("div", {}, line, children)
+		return node
+	}
+
+	function markActive(path) {
+		for (const [key, line] of rowsByPath) line.classList.toggle("active", key === path)
 	}
 
 	async function setRoot(path) {
 		if (!path || path === rootPath) return
 		rootPath = path
 		rootNameEl.textContent = basename(path) || path
-		treeEl.innerHTML = ""
+		treeEl.replaceChildren()
+		rowsByPath.clear()
 		try {
 			await listInto(path, treeEl, 0)
 		} catch (error) {
-			treeEl.append(el("div", { class: "session-empty" }, error.message))
+			treeEl.append(el("div", { class: "tree-error" }, error.message))
 		}
 	}
 
@@ -96,9 +126,21 @@ export function initPanels(app) {
 		renderEditor()
 	}
 
-	function renderEditor() {
-		tabsEl.innerHTML = ""
+	function renderTabs() {
+		tabsEl.replaceChildren()
 		for (const file of app.state.openFiles) {
+			const close = el(
+				"span",
+				{
+					class: "close",
+					title: "Close",
+					onclick: (event) => {
+						event.stopPropagation()
+						closeFile(file.path)
+					},
+				},
+				icon("close"),
+			)
 			tabsEl.append(
 				el(
 					"div",
@@ -110,25 +152,22 @@ export function initPanels(app) {
 							renderEditor()
 						},
 					},
-					el("span", {}, file.name),
-					el(
-						"span",
-						{
-							class: "close",
-							title: "Close",
-							onclick: (event) => {
-								event.stopPropagation()
-								closeFile(file.path)
-							},
-						},
-						"×",
-					),
+					fileIcon(file.name, { className: "tab-icon" }),
+					el("span", { class: "tab-name" }, file.name),
+					close,
 				),
 			)
 		}
+	}
 
-		editorBody.innerHTML = ""
+	function renderEditor() {
+		renderTabs()
+		markActive(app.state.activeFile)
 		const file = app.state.openFiles.find((entry) => entry.path === app.state.activeFile)
+		const isMarkdown = file?.language === "markdown"
+		toolbar.hidden = !isMarkdown
+		editorBody.replaceChildren()
+
 		if (!file) {
 			editorBody.append(el("div", { class: "empty" }, "Select a file in the workspace tree to preview it."))
 			return
@@ -137,110 +176,183 @@ export function initPanels(app) {
 			editorBody.append(el("div", { class: "empty" }, "Binary file — not shown."))
 			return
 		}
+		if (isMarkdown) {
+			let pathLabel = toolbar.querySelector(".path")
+			if (!pathLabel) {
+				pathLabel = el("span", { class: "path" })
+				toolbar.prepend(pathLabel)
+			}
+			pathLabel.textContent = file.path
+			for (const button of mdMode.querySelectorAll(".seg-btn")) {
+				button.classList.toggle("active", button.dataset.mode === mdView)
+			}
+			if (mdView === "preview") {
+				editorBody.append(el("div", { class: "md-preview md", html: renderMarkdown(file.content) }))
+				return
+			}
+		}
 		if (file.truncated) {
 			editorBody.append(el("div", { class: "editor-note" }, "Showing the first 1 MB of this file."))
 		}
 		const lineCount = file.content.split("\n").length
-		const gutter = el(
-			"div",
-			{ class: "gutter" },
-			Array.from({ length: lineCount }, (_, index) => index + 1).join("\n"),
-		)
+		const gutter = el("div", { class: "gutter" }, Array.from({ length: lineCount }, (_, index) => index + 1).join("\n"))
 		const code = el("code", { class: `language-${file.language}`, html: highlight(file.content, file.language) })
 		editorBody.append(el("div", { class: "code-scroll" }, gutter, el("pre", {}, code)))
 	}
 
-	// ---------- extensions ----------
+	function getSelection() {
+		const selection = window.getSelection?.()
+		if (!selection || selection.isCollapsed) return null
+		const text = selection.toString()
+		if (!text.trim() || !editorBody.contains(selection.anchorNode)) return null
+		return text
+	}
+
+	mdMode.addEventListener("click", (event) => {
+		const button = event.target.closest(".seg-btn")
+		if (!button) return
+		mdView = button.dataset.mode === "preview" ? "preview" : "code"
+		localStorage.setItem("dirac.mdView", mdView)
+		renderEditor()
+	})
+
+	// ---------- extensions window ----------
 	function switchControl(kind, item) {
-		const input = el("input", {
-			type: "checkbox",
-			checked: item.enabled ? "" : null,
-			disabled: item.toggleable === false ? "" : null,
-			onchange: async () => {
-				try {
-					await api.post("/api/extensions/toggle", { kind, id: item.id, enabled: input.checked })
-					toast("Saved. Applies to new and restarted sessions.")
-					await renderExtensions()
-				} catch (error) {
-					toast(error.message, "error")
-					input.checked = !input.checked
-				}
-			},
+		const input = el("input", { type: "checkbox" })
+		input.checked = item.enabled !== false
+		input.disabled = item.toggleable === false
+		input.addEventListener("change", async () => {
+			try {
+				extData = await api.post("/api/extensions/toggle", { kind, id: item.id, enabled: input.checked })
+				toast("Saved. Applies to new and restarted sessions.")
+				renderExtensions()
+			} catch (error) {
+				toast(error.message, "error")
+				input.checked = !input.checked
+			}
 		})
-		if (item.enabled) input.checked = true
 		return el("label", { class: "switch" }, input, el("span"))
 	}
 
-	function section(title, rows) {
-		return el("div", { class: "ext-section" }, el("h4", {}, `${title} (${rows.length})`), ...rows)
+	function previewText(kind, item) {
+		if (kind === "skill") return item.preview || item.description || "No description."
+		if (kind === "tool") return item.description || "No description."
+		return item.toggleable === false
+			? "Project rule: read-only from the frontend."
+			: "Global rule in the frontend's own Rules folder."
 	}
 
-	async function renderExtensions() {
-		let data
+	function showPreview(kind, item) {
+		for (const row of extList.querySelectorAll(".ext-row")) row.classList.toggle("active", row.dataset.id === item.id)
+		extPreview.replaceChildren(
+			el("div", { class: "pv-title" }, kind === "rule" ? `${item.name}.md` : item.name),
+			el("div", { class: "pv-sub" }, item.path ?? item.origin ?? ""),
+			el("div", { class: "pv-body" }, previewText(kind, item)),
+			item.modifiedAt ? el("div", { class: "pv-sub" }, `Edited ${formatDateTime(item.modifiedAt)}`) : null,
+		)
+	}
+
+	function extRow(kind, item) {
+		const row = el(
+			"div",
+			{ class: `ext-row ${item.enabled === false ? "off" : ""}`, tabindex: "0" },
+			el("span", { class: "ext-name" }, kind === "rule" ? `${item.name}.md` : item.name),
+			el("span", { class: "ext-origin" }, item.origin ?? item.source ?? ""),
+			switchControl(kind, item),
+		)
+		row.dataset.id = item.id
+		row.addEventListener("mouseenter", () => showPreview(kind, item))
+		row.addEventListener("focus", () => showPreview(kind, item))
+		return row
+	}
+
+	function section(title, iconName, rows) {
+		if (!rows.length) return null
+		return el(
+			"div",
+			{ class: "ext-section" },
+			el("div", { class: "ext-section-head" }, icon(iconName), el("span", {}, title), el("span", { class: "count" }, String(rows.length))),
+			...rows,
+		)
+	}
+
+	function renderExtensions() {
+		if (!extData) return
+		const query = extQuery.trim().toLowerCase()
+		const match = (item) => !query || `${item.name} ${item.origin ?? ""} ${item.preview ?? ""}`.toLowerCase().includes(query)
+		const sections = []
+		if (extFilter === "all" || extFilter === "skills") {
+			sections.push(section("Skills", "star", extData.skills.filter(match).map((item) => extRow("skill", item))))
+		}
+		if (extFilter === "all" || extFilter === "tools") {
+			sections.push(section("Tools", "bolt", extData.tools.filter(match).map((item) => extRow("tool", item))))
+		}
+		if (extFilter === "all" || extFilter === "rules") {
+			sections.push(section("Rules", "rule", extData.rules.filter(match).map((item) => extRow("rule", item))))
+		}
+		const visible = sections.filter(Boolean)
+		extList.replaceChildren(...(visible.length ? visible : [el("div", { class: "ext-section-head" }, "Nothing matches this filter.")]))
+		extFooter.replaceChildren(
+			el("span", {}, `Skills ${extData.skills.length}`),
+			el("span", {}, `Tools ${extData.tools.length}`),
+			el("span", {}, `Rules ${extData.rules.length}`),
+			el("span", { class: "spacer" }),
+			el("span", {}, "Toggles apply to new and restarted sessions."),
+		)
+	}
+
+	async function loadExtensions() {
 		try {
-			data = await api.get("/api/extensions")
+			extData = await api.get("/api/extensions")
 		} catch (error) {
 			toast(error.message, "error")
-			return
+			extData = null
 		}
-		const body = el("div", { class: "ext-body" })
-		body.append(
-			section(
-				"Skills",
-				data.skills.map((skill) =>
-					el(
-						"div",
-						{ class: "ext-row", title: skill.description || skill.path },
-						el("span", { class: "name" }, skill.name),
-						el("span", { class: "kind" }, skill.source),
-						switchControl("skill", skill),
-					),
-				),
-			),
-			section(
-				"Tools",
-				data.tools.map((tool) =>
-					el(
-						"div",
-						{ class: "ext-row", title: tool.path },
-						el("span", { class: "name" }, tool.name),
-						el("span", { class: "kind" }, tool.kind === "mcp" ? "mcp" : "custom"),
-						switchControl("tool", tool),
-					),
-				),
-			),
-			section(
-				"Rules",
-				data.rules.map((rule) =>
-					el(
-						"div",
-						{ class: "ext-row", title: rule.path },
-						el("span", { class: "name" }, `${rule.name}.md`),
-						el("span", { class: "sub" }, `added ${formatDateTime(rule.createdAt)} · edited ${formatDateTime(rule.modifiedAt)}`),
-					),
-				),
-			),
-		)
-		extensionsEl.innerHTML = ""
-		extensionsEl.append(
-			el(
-				"div",
-				{ class: "ext-head" },
-				el("span", {}, "Extensions"),
-				el("button", { class: "icon-btn small", title: "Close", onclick: toggleExtensions }, "×"),
-			),
-			body,
-		)
+		renderExtensions()
 	}
 
-	function toggleExtensions() {
-		extensionsEl.hidden = !extensionsEl.hidden
-		extensionsBtn.classList.toggle("active", !extensionsEl.hidden)
-		if (!extensionsEl.hidden) renderExtensions()
+	async function openExtensions() {
+		extWindow.hidden = false
+		extPreview.replaceChildren(el("div", { class: "pv-empty" }, "Hover a skill, tool or rule to preview it."))
+		$("#open-extensions")?.classList.add("active")
+		await loadExtensions()
+		extSearch.focus()
 	}
+
+	function closeExtensions() {
+		extWindow.hidden = true
+		$("#open-extensions")?.classList.remove("active")
+	}
+
+	extFilters.addEventListener("click", (event) => {
+		const chip = event.target.closest(".chip")
+		if (!chip) return
+		extFilter = chip.dataset.filter ?? "all"
+		for (const other of extFilters.querySelectorAll(".chip")) other.classList.toggle("active", other === chip)
+		renderExtensions()
+	})
+	extSearch.addEventListener("input", () => {
+		extQuery = extSearch.value
+		renderExtensions()
+	})
+	extClose.addEventListener("click", closeExtensions)
+	extWindow.addEventListener("click", (event) => {
+		if (event.target === extWindow) closeExtensions()
+	})
+	document.addEventListener("keydown", (event) => {
+		if (event.key === "Escape" && !extWindow.hidden) closeExtensions()
+	})
 
 	refreshBtn.addEventListener("click", refreshTree)
 	renderEditor()
 
-	app.panels = { openFile, renderEditor, setRoot, toggleExtensions }
+	app.panels = {
+		closeExtensions,
+		getSelection,
+		loadExtensions,
+		openExtensions,
+		openFile,
+		renderEditor,
+		setRoot,
+	}
 }

@@ -1,0 +1,132 @@
+// Inline SVG icon set (one 24px grid, one stroke weight) plus the vendored Datapack file icons.
+
+const NS = "http://www.w3.org/2000/svg"
+
+const ICONS = {
+	sidebar: "M4 4h16v16H4z M9 4v16",
+	history: "M4 12a8 8 0 1 0 2.6-5.9 M4 4v5h5 M12 8v4l3 2",
+	expand: "M4 9V4h5 M20 9V4h-5 M4 15v5h5 M20 15v5h-5",
+	collapse: "M9 4v5H4 M15 4v5h5 M9 20v-5H4 M15 20v-5h5",
+	code: "M8 7l-5 5 5 5 M16 7l5 5-5 5",
+	folder: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
+	folderPlus: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M12 11v6 M9 14h6",
+	search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M20 20l-4.2-4.2",
+	plus: "M12 5v14 M5 12h14",
+	grid: "M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z",
+	more: "M6 12h.01 M12 12h.01 M18 12h.01",
+	refresh: "M20 12a8 8 0 1 1-2.6-5.9 M20 4v5h-5",
+	close: "M6 6l12 12 M18 6L6 18",
+	chevronRight: "M9 6l6 6-6 6",
+	chevronDown: "M6 9l6 6 6-6",
+	chevronUp: "M6 15l6-6 6 6",
+	send: "M21 3L10 14 M21 3l-7 18-4-7-7-4z",
+	stop: "M7 7h10v10H7z",
+	paperclip: "M20 11.5l-8.5 8.5a5 5 0 0 1-7-7l9-9a3.5 3.5 0 0 1 5 5l-9 9a2 2 0 0 1-3-3l8-8",
+	sliders: "M4 7h9 M17 7h3 M4 12h3 M11 12h9 M4 17h11 M19 17h1 M13 5v4 M7 10v4 M15 15v4",
+	sun: "M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z M12 2v2 M12 20v2 M4.9 4.9l1.4 1.4 M17.7 17.7l1.4 1.4 M2 12h2 M20 12h2 M4.9 19.1l1.4-1.4 M17.7 6.3l1.4-1.4",
+	terminal: "M5 7l5 5-5 5 M12 17h7",
+	file: "M6 3h8l4 4v14H6z M14 3v4h4",
+	fileCode: "M6 3h8l4 4v14H6z M14 3v4h4 M10 12l-2 2 2 2 M13 12l2 2-2 2",
+	edit: "M4 20h4L19 9l-4-4L4 16z M14 6l4 4",
+	eye: "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+	check: "M5 12.5l4.5 4.5L19 7.5",
+	circle: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z",
+	dot: "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+	alert: "M12 4l9 16H3z M12 10v4 M12 17h.01",
+	info: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z M12 11v5 M12 8h.01",
+	clock: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z M12 8v4l3 2",
+	sparkle: "M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z M18 15l.9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9z",
+	bolt: "M13 3L5 14h6l-1 7 8-11h-6z",
+	star: "M12 4l2.4 5 5.6.8-4 3.9.9 5.6L12 16.6 7.1 19.3l.9-5.6-4-3.9 5.6-.8z",
+	rule: "M6 3h9l4 4v14H6z M9 12h7 M9 16h7 M9 8h3",
+	copy: "M8 8h11v11H8z M5 16V5h11",
+	trash: "M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13",
+	archive: "M3 7h18v4H3z M5 11v9h14v-9 M10 15h4",
+	link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
+	play: "M8 5l11 7-11 7z",
+	target: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M12 2v2 M12 20v2 M2 12h2 M20 12h2",
+	globe: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z M4 12h16 M12 4c2.4 2.4 2.4 13.6 0 16 M12 4c-2.4 2.4-2.4 13.6 0 16",
+}
+
+/** Build an inline SVG icon element. */
+export function icon(name, className) {
+	const svg = document.createElementNS(NS, "svg")
+	svg.setAttribute("viewBox", "0 0 24 24")
+	svg.setAttribute("aria-hidden", "true")
+	if (className) svg.setAttribute("class", className)
+	const path = document.createElementNS(NS, "path")
+	path.setAttribute("d", ICONS[name] ?? ICONS.dot)
+	svg.append(path)
+	return svg
+}
+
+export function hasIcon(name) {
+	return name in ICONS
+}
+
+/** Replace an element's content with an icon (keeps the element's own attributes). */
+export function setIcon(element, name, className) {
+	if (!element) return
+	element.replaceChildren(icon(name, className))
+}
+
+// ---------------------------------------------------------------- file icons
+
+const ICON_BASE = "./vendor/icons/datapack/"
+let manifest = null
+let manifestPromise = null
+
+function basename(path) {
+	return String(path).split("/").pop()
+}
+
+function toUrl(path) {
+	return path ? `${ICON_BASE}${encodeURIComponent(basename(path))}` : null
+}
+
+export async function loadFileIcons() {
+	if (manifest) return manifest
+	manifestPromise ??= fetch(`${ICON_BASE}manifest.json`)
+		.then((response) => (response.ok ? response.json() : null))
+		.then((data) => {
+			manifest = data ?? { fileIcons: {}, fileSuffixes: {}, fileStems: {}, namedDirectoryIcons: {}, directoryIcons: {} }
+			return manifest
+		})
+		.catch(() => {
+			manifest = { fileIcons: {}, fileSuffixes: {}, fileStems: {}, namedDirectoryIcons: {}, directoryIcons: {} }
+			return manifest
+		})
+	return manifestPromise
+}
+
+function iconPath(key) {
+	const entry = manifest?.fileIcons?.[key]
+	return toUrl(entry?.path)
+}
+
+/** Resolve the icon URL for a file or directory name, or null when the theme has none. */
+export function fileIconUrl(name, { dir = false, expanded = false } = {}) {
+	if (!manifest) return null
+	const lower = String(name ?? "").toLowerCase()
+	if (dir) {
+		const named = manifest.namedDirectoryIcons?.[lower]
+		const state = expanded ? "expanded" : "collapsed"
+		return toUrl(named?.[state] ?? manifest.directoryIcons?.[state])
+	}
+	const suffix = lower.includes(".") ? lower.split(".").pop() : ""
+	const key = manifest.fileStems?.[lower] ?? manifest.fileSuffixes?.[suffix] ?? "generic_file"
+	return iconPath(key) ?? iconPath("generic_file")
+}
+
+/** An <img> for the themed icon, falling back to a drawn glyph when the theme has none. */
+export function fileIcon(name, options = {}) {
+	const url = fileIconUrl(name, options)
+	if (!url) return icon(options.dir ? "folder" : "file", options.className ?? "tree-icon")
+	const img = document.createElement("img")
+	img.className = options.className ?? "tree-icon"
+	img.alt = ""
+	img.decoding = "async"
+	img.loading = "lazy"
+	img.src = url
+	return img
+}

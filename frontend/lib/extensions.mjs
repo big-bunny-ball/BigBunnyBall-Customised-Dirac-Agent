@@ -38,6 +38,16 @@ function writeGlobalState(diracDir, state) {
 	fs.renameSync(temporary, file)
 }
 
+/** Short label for where something came from, e.g. ".agents/skills" or "~/.dirac/Rules". */
+function originLabel(fullPath, root) {
+	if (!root) return fullPath
+	const relative = path.relative(root, fullPath)
+	if (relative.startsWith("..")) return fullPath
+	const normalised = relative.split(path.sep).join("/")
+	if (root === home) return `~/${normalised}`
+	return normalised
+}
+
 function parseFrontmatter(text) {
 	const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)
 	if (!match) return {}
@@ -52,7 +62,7 @@ function parseFrontmatter(text) {
 	return result
 }
 
-function scanSkillsDirectory(directory, source) {
+function scanSkillsDirectory(directory, source, originRoot) {
 	const skills = []
 	let entries
 	try {
@@ -65,8 +75,15 @@ function scanSkillsDirectory(directory, source) {
 		const skillFile = path.join(directory, entry.name, "SKILL.md")
 		if (!fs.existsSync(skillFile)) continue
 		let frontmatter = {}
+		let body = ""
 		try {
-			frontmatter = parseFrontmatter(fs.readFileSync(skillFile, "utf8").slice(0, 4000))
+			const raw = fs.readFileSync(skillFile, "utf8")
+			frontmatter = parseFrontmatter(raw.slice(0, 8000))
+			body = raw
+				.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "")
+				.replace(/\s+/g, " ")
+				.trim()
+				.slice(0, 400)
 		} catch {
 			// unreadable skill: still list it by folder name
 		}
@@ -74,14 +91,16 @@ function scanSkillsDirectory(directory, source) {
 			id: skillFile,
 			name: frontmatter.name ?? entry.name,
 			description: frontmatter.description ?? "",
+			preview: frontmatter.description || body,
 			source,
+			origin: originLabel(directory, originRoot),
 			path: skillFile,
 		})
 	}
 	return skills
 }
 
-function scanToolDirectory(directory, source) {
+function scanToolDirectory(directory, source, originRoot) {
 	const tools = []
 	let entries
 	try {
@@ -91,43 +110,56 @@ function scanToolDirectory(directory, source) {
 	}
 	for (const entry of entries) {
 		if (!entry.isDirectory()) continue
+		const isMcp = entry.name.startsWith("mcp_")
 		tools.push({
 			id: entry.name,
 			name: entry.name,
-			kind: entry.name.startsWith("mcp_") ? "mcp" : "custom",
+			kind: isMcp ? "mcp" : "custom",
+			server: isMcp ? entry.name.slice(4) : null,
+			description: isMcp ? `Tools exposed by the ${entry.name.slice(4)} MCP server` : "Custom tool",
 			source,
+			origin: originLabel(directory, originRoot),
 			path: path.join(directory, entry.name),
 		})
 	}
 	return tools
 }
 
-function scanRulesDirectory(directory, source) {
+function scanRulesDirectory(directory, source, originRoot, { recursive = false } = {}) {
 	const rules = []
-	let entries
-	try {
-		entries = fs.readdirSync(directory, { withFileTypes: true })
-	} catch {
-		return rules
-	}
-	for (const entry of entries) {
-		if (!entry.isFile() || !entry.name.toLowerCase().endsWith(".md")) continue
-		const fullPath = path.join(directory, entry.name)
-		let stats
+	const walk = (current) => {
+		let entries
 		try {
-			stats = fs.statSync(fullPath)
+			entries = fs.readdirSync(current, { withFileTypes: true })
 		} catch {
-			continue
+			return
 		}
-		rules.push({
-			name: entry.name.replace(/\.md$/i, ""),
-			file: entry.name,
-			path: fullPath,
-			source,
-			createdAt: Math.min(stats.birthtimeMs || stats.mtimeMs, stats.mtimeMs),
-			modifiedAt: stats.mtimeMs,
-		})
+		for (const entry of entries) {
+			const fullPath = path.join(current, entry.name)
+			if (entry.isDirectory()) {
+				if (recursive) walk(fullPath)
+				continue
+			}
+			if (!entry.isFile() || !entry.name.toLowerCase().endsWith(".md")) continue
+			let stats
+			try {
+				stats = fs.statSync(fullPath)
+			} catch {
+				continue
+			}
+			rules.push({
+				id: fullPath,
+				name: entry.name.replace(/\.md$/i, ""),
+				file: entry.name,
+				path: fullPath,
+				source,
+				origin: originLabel(directory, originRoot),
+				createdAt: Math.min(stats.birthtimeMs || stats.mtimeMs, stats.mtimeMs),
+				modifiedAt: stats.mtimeMs,
+			})
+		}
 	}
+	walk(directory)
 	return rules.sort((a, b) => b.modifiedAt - a.modifiedAt)
 }
 
@@ -135,26 +167,35 @@ export function collectExtensions({ diracDir, projects = [] }) {
 	const state = readGlobalState(diracDir)
 	const skillToggles = state.globalSkillsToggles ?? {}
 	const toolToggles = state.toolToggles ?? {}
+	const globalRuleToggles = state.globalDiracRulesToggles ?? {}
 
 	const skillsByName = new Map()
 	const globalSkillDirs = [
-		[path.join(diracDir, "skills"), "global"],
-		[path.join(home, ".agents", "skills"), "global"],
-		[path.join(home, ".claude", "skills"), "global"],
-		[path.join(home, ".ai", "skills"), "global"],
+		[path.join(diracDir, "skills"), "global", diracDir],
+		[path.join(home, ".agents", "skills"), "global", home],
+		[path.join(home, ".claude", "skills"), "global", home],
+		[path.join(home, ".ai", "skills"), "global", home],
 	]
-	for (const [directory, source] of globalSkillDirs) {
-		for (const skill of scanSkillsDirectory(directory, source)) skillsByName.set(skill.name, skill)
+	for (const [directory, source, originRoot] of globalSkillDirs) {
+		for (const skill of scanSkillsDirectory(directory, source, originRoot)) skillsByName.set(skill.name, skill)
 	}
 	for (const project of projects) {
 		for (const relative of PROJECT_SKILL_DIRS) {
-			for (const skill of scanSkillsDirectory(path.join(project.path, relative), "project")) {
+			for (const skill of scanSkillsDirectory(path.join(project.path, relative), "project", project.path)) {
 				if (!skillsByName.has(skill.name)) skillsByName.set(skill.name, skill)
 			}
 		}
 	}
 	const skills = [
-		...BUILTIN_SKILLS.map((skill) => ({ ...skill, id: `<builtin>/${skill.name}/SKILL.md`, source: "builtin", enabled: true, toggleable: false })),
+		...BUILTIN_SKILLS.map((skill) => ({
+			...skill,
+			preview: skill.description,
+			id: `<builtin>/${skill.name}/SKILL.md`,
+			source: "builtin",
+			origin: "built-in",
+			enabled: true,
+			toggleable: false,
+		})),
 		...[...skillsByName.values()].map((skill) => ({
 			...skill,
 			enabled: skillToggles[skill.id] !== false,
@@ -163,28 +204,33 @@ export function collectExtensions({ diracDir, projects = [] }) {
 	].sort((a, b) => a.name.localeCompare(b.name))
 
 	const toolsById = new Map()
-	for (const tool of scanToolDirectory(path.join(diracDir, "tools"), "global")) toolsById.set(tool.id, tool)
+	for (const tool of scanToolDirectory(path.join(diracDir, "tools"), "global", diracDir)) toolsById.set(tool.id, tool)
 	for (const project of projects) {
-		for (const tool of scanToolDirectory(path.join(project.path, ".dirac", "tools"), "project")) {
+		for (const tool of scanToolDirectory(path.join(project.path, ".dirac", "tools"), "project", project.path)) {
 			if (!toolsById.has(tool.id)) toolsById.set(tool.id, tool)
 		}
 	}
 	const tools = [...toolsById.values()]
-		.map((tool) => ({ ...tool, enabled: toolToggles[tool.id] !== false }))
+		.map((tool) => ({ ...tool, enabled: toolToggles[tool.id] !== false, toggleable: true }))
 		.sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name))
 
+	const globalRulesDir = path.join(diracDir, "Rules")
 	const rules = [
-		...scanRulesDirectory(path.join(diracDir, "Rules"), "global"),
+		...scanRulesDirectory(globalRulesDir, "global", diracDir, { recursive: true }).map((rule) => ({
+			...rule,
+			enabled: globalRuleToggles[rule.path] !== false,
+			toggleable: true,
+		})),
 		...projects.flatMap((project) => [
-			...scanRulesDirectory(path.join(project.path, ".diracrules"), "project"),
-			...scanRulesDirectory(path.join(project.path, ".dirac", "rules"), "project"),
-		]),
+			...scanRulesDirectory(path.join(project.path, ".diracrules"), "project", project.path, { recursive: true }),
+			...scanRulesDirectory(path.join(project.path, ".dirac", "rules"), "project", project.path),
+		]).map((rule) => ({ ...rule, enabled: true, toggleable: false })),
 	]
 
 	return { skills, tools, rules }
 }
 
-/** Toggle a skill or tool. Returns the updated extension snapshot. */
+/** Toggle a skill, tool or global rule. Returns the updated extension snapshot. */
 export function applyToggle({ diracDir, projects, kind, id, enabled }) {
 	if (typeof id !== "string" || !id) throw new Error("id is required")
 	if (typeof enabled !== "boolean") throw new Error("enabled must be a boolean")
@@ -193,6 +239,15 @@ export function applyToggle({ diracDir, projects, kind, id, enabled }) {
 		state.globalSkillsToggles = { ...(state.globalSkillsToggles ?? {}), [id]: enabled }
 	} else if (kind === "tool") {
 		state.toolToggles = { ...(state.toolToggles ?? {}), [id]: enabled }
+	} else if (kind === "rule") {
+		// Only rules inside our own isolated home may be toggled; project files are never touched.
+		const rulesRoot = path.resolve(diracDir, "Rules")
+		const target = path.resolve(id)
+		const relative = path.relative(rulesRoot, target)
+		if (relative.startsWith("..") || path.isAbsolute(relative)) {
+			throw new Error("Only rules in the frontend's own Rules folder can be toggled")
+		}
+		state.globalDiracRulesToggles = { ...(state.globalDiracRulesToggles ?? {}), [target]: enabled }
 	} else {
 		throw new Error(`Unknown toggle kind: ${kind}`)
 	}

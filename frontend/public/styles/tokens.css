@@ -1,0 +1,157 @@
+/* Design tokens. Two themes share one variable set:
+   [data-theme="zed"] keeps the calm, flat Zed-like look; [data-theme="hud"] is the game HUD skin. */
+
+@font-face {
+	font-family: "Chakra Petch";
+	src: url("../vendor/fonts/ChakraPetch-Regular.ttf") format("truetype");
+	font-weight: 400;
+	font-style: normal;
+	font-display: swap;
+}
+@font-face {
+	font-family: "Chakra Petch";
+	src: url("../vendor/fonts/ChakraPetch-Medium.ttf") format("truetype");
+	font-weight: 500;
+	font-style: normal;
+	font-display: swap;
+}
+@font-face {
+	font-family: "Chakra Petch";
+	src: url("../vendor/fonts/ChakraPetch-SemiBold.ttf") format("truetype");
+	font-weight: 600;
+	font-style: normal;
+	font-display: swap;
+}
+@font-face {
+	font-family: "Chakra Petch";
+	src: url("../vendor/fonts/ChakraPetch-Bold.ttf") format("truetype");
+	font-weight: 700;
+	font-style: normal;
+	font-display: swap;
+}
+@font-face {
+	font-family: "JetBrains Mono";
+	src: url("../vendor/fonts/JetBrainsMono-Variable.ttf") format("truetype");
+	font-weight: 100 800;
+	font-style: normal;
+	font-display: swap;
+}
+
+:root {
+	/* type scale (bumped from the first pass: the 13px base was too small) */
+	--fs-2xs: 11px;
+	--fs-xs: 12px;
+	--fs-sm: 13px;
+	--fs-base: 14px;
+	--fs-md: 15px;
+	--fs-lg: 17px;
+	--fs-xl: 21px;
+	--fs-2xl: 28px;
+
+	/* spacing */
+	--sp-1: 4px;
+	--sp-2: 6px;
+	--sp-3: 8px;
+	--sp-4: 12px;
+	--sp-5: 16px;
+	--sp-6: 22px;
+	--sp-7: 30px;
+
+	/* layout */
+	--topbar-h: 44px;
+	--w-sessions: 280px;
+	--w-editor: 38%;
+	--w-files: 260px;
+
+	/* shape */
+	--r-sm: 6px;
+	--r-md: 9px;
+	--r-lg: 14px;
+	--outline: 1px;
+	--edge: #272d3a;
+	--edge-soft: #272d3a;
+	--shadow-x: 0px;
+	--shadow-y: 0px;
+	--shadow-blur: 24px;
+	--skew: 0deg;
+
+	--ease-out: cubic-bezier(0.2, 0.9, 0.2, 1);
+	--ease-snap: cubic-bezier(0.2, 1.4, 0.3, 1);
+}
+
+/* ------------------------------------------------------------------ Zed */
+html[data-theme="zed"] {
+	--bg: #14171d;
+	--bg-1: #181c24;
+	--bg-2: #1e232d;
+	--bg-3: #252b38;
+	--panel: #181c24;
+	--panel-2: #1e232d;
+	--line: #272d3a;
+	--line-strong: #343c4d;
+	--ink: #0c0e13;
+	--edge: #272d3a;
+	--edge-soft: #272d3a;
+	--text: #d8dce4;
+	--text-dim: #b4bbc9;
+	--muted: #8a93a6;
+	--faint: #5f687a;
+	--accent: #4c8dff;
+	--accent-2: #7aa7ff;
+	--accent-ink: #ffffff;
+	--accent-soft: rgba(76, 141, 255, 0.16);
+	--ok: #57c98a;
+	--warn: #f0b354;
+	--danger: #ef6b73;
+	--info: #6fc3ff;
+	--violet: #9d8cff;
+	--shadow: rgba(0, 0, 0, 0.45);
+	--font-ui: "Inter", "Segoe UI", system-ui, -apple-system, "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", sans-serif;
+	--font-display: var(--font-ui);
+	--font-mono: "Cascadia Code", "JetBrains Mono", Consolas, "SF Mono", "Microsoft YaHei UI", monospace;
+	--label-transform: none;
+	--label-tracking: 0;
+}
+
+/* ------------------------------------------------------------------ HUD */
+html[data-theme="hud"] {
+	--bg: #070a11;
+	--bg-1: #0c111b;
+	--bg-2: #111827;
+	--bg-3: #182133;
+	--panel: #0f1522;
+	--panel-2: #141c2c;
+	--line: #24304a;
+	--line-strong: #35466a;
+	--ink: #02040a;
+	--edge: #02040a;
+	--edge-soft: #1c2740;
+	--text: #eaf0ff;
+	--text-dim: #b9c6e4;
+	--muted: #8494b8;
+	--faint: #55648a;
+	--accent: #ffc400;
+	--accent-2: #31e6ff;
+	--accent-ink: #0a0d14;
+	--accent-soft: rgba(255, 196, 0, 0.16);
+	--ok: #3dffb0;
+	--warn: #ffb020;
+	--danger: #ff3d6e;
+	--info: #31e6ff;
+	--violet: #b58cff;
+	--shadow: #02040a;
+	--font-ui: "Chakra Petch", "Bahnschrift", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
+	--font-display: "Chakra Petch", "Bahnschrift", "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", sans-serif;
+	--font-mono: "JetBrains Mono", "Cascadia Code", Consolas, "Microsoft YaHei UI", monospace;
+	--label-transform: uppercase;
+	--label-tracking: 0.09em;
+
+	--r-sm: 2px;
+	--r-md: 3px;
+	--r-lg: 4px;
+	--outline: 2px;
+	--shadow-x: 4px;
+	--shadow-y: 4px;
+	--shadow-blur: 0px;
+	--skew: -9deg;
+}

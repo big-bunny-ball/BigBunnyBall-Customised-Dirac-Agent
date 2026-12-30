@@ -1,5 +1,7 @@
 // Small DOM + formatting helpers shared by the UI modules.
 
+import { icon } from "./icons.js"
+
 export const $ = (selector, root = document) => root.querySelector(selector)
 
 export function el(tag, attributes = {}, ...children) {
@@ -33,20 +35,6 @@ export function escapeHtml(text) {
 	return String(text ?? "").replace(/[&<>"']/g, (character) => HTML_ESCAPES[character] ?? character)
 }
 
-function inlineMarkdown(raw) {
-	const codes = []
-	let out = escapeHtml(raw)
-	out = out.replace(/`([^`\n]+)`/g, (_, code) => {
-		codes.push(code)
-		return `\u0000${codes.length - 1}\u0000`
-	})
-	out = out.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
-	out = out.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>")
-	out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>')
-	out = out.replace(/\u0000(\d+)\u0000/g, (_, index) => `<code>${codes[Number(index)]}</code>`)
-	return out
-}
-
 export function highlight(code, language) {
 	const prism = globalThis.Prism
 	if (prism && language && language !== "plain" && prism.languages[language]) {
@@ -57,74 +45,6 @@ export function highlight(code, language) {
 		}
 	}
 	return escapeHtml(code)
-}
-
-/** Minimal, safe Markdown renderer (headings, lists, quotes, fenced code, inline emphasis). */
-export function renderMarkdown(text) {
-	const lines = String(text ?? "").replace(/\r\n/g, "\n").split("\n")
-	const html = []
-	let index = 0
-	while (index < lines.length) {
-		const line = lines[index]
-		if (!line.trim()) {
-			index++
-			continue
-		}
-		const fence = /^```([\w+-]*)\s*$/.exec(line)
-		if (fence) {
-			const language = fence[1] || "plain"
-			const body = []
-			index++
-			while (index < lines.length && !/^```\s*$/.test(lines[index])) {
-				body.push(lines[index])
-				index++
-			}
-			index++
-			html.push(`<pre><code class="language-${escapeHtml(language)}">${highlight(body.join("\n"), language)}</code></pre>`)
-			continue
-		}
-		const heading = /^(#{1,6})\s+(.*)$/.exec(line)
-		if (heading) {
-			const level = Math.min(heading[1].length + 1, 6)
-			html.push(`<h${level}>${inlineMarkdown(heading[2])}</h${level}>`)
-			index++
-			continue
-		}
-		if (/^>\s?/.test(line)) {
-			const body = []
-			while (index < lines.length && /^>\s?/.test(lines[index])) {
-				body.push(lines[index].replace(/^>\s?/, ""))
-				index++
-			}
-			html.push(`<blockquote>${body.map((l) => inlineMarkdown(l)).join("<br>")}</blockquote>`)
-			continue
-		}
-		if (/^\s*[-*+]\s+/.test(line)) {
-			const items = []
-			while (index < lines.length && /^\s*[-*+]\s+/.test(lines[index])) {
-				items.push(`<li>${inlineMarkdown(lines[index].replace(/^\s*[-*+]\s+/, ""))}</li>`)
-				index++
-			}
-			html.push(`<ul>${items.join("")}</ul>`)
-			continue
-		}
-		if (/^\s*\d+[.)]\s+/.test(line)) {
-			const items = []
-			while (index < lines.length && /^\s*\d+[.)]\s+/.test(lines[index])) {
-				items.push(`<li>${inlineMarkdown(lines[index].replace(/^\s*\d+[.)]\s+/, ""))}</li>`)
-				index++
-			}
-			html.push(`<ol>${items.join("")}</ol>`)
-			continue
-		}
-		const paragraph = []
-		while (index < lines.length && lines[index].trim() && !/^(```|#{1,6}\s|>\s?|\s*[-*+]\s|\s*\d+[.)]\s)/.test(lines[index])) {
-			paragraph.push(inlineMarkdown(lines[index]))
-			index++
-		}
-		html.push(`<p>${paragraph.join("<br>")}</p>`)
-	}
-	return html.join("")
 }
 
 export function formatRelative(timestamp) {
@@ -166,21 +86,27 @@ export function basename(path) {
 	return parts.at(-1) ?? path
 }
 
+let toastHook = null
+export function setToastHook(hook) {
+	toastHook = hook
+}
+
 export function toast(message, kind = "info", ms = 3500) {
 	const root = $("#toast-root")
-	const node = el("div", { class: `toast ${kind}` }, message)
+	const node = el("div", { class: `toast ${kind}` }, icon(kind === "error" ? "alert" : "info"), el("span", {}, message))
 	root.append(node)
+	toastHook?.(node)
 	setTimeout(() => node.remove(), ms)
 }
 
-/** Open a modal; returns { root, close }. */
+/** Open a modal; returns { root, modal, close }. */
 export function openModal({ title, content, footer, onClose }) {
 	const root = $("#modal-root")
-	root.innerHTML = ""
+	root.replaceChildren()
 	const modal = el("div", { class: "modal", role: "dialog", "aria-modal": "true" })
 	const close = () => {
 		root.hidden = true
-		root.innerHTML = ""
+		root.replaceChildren()
 		document.removeEventListener("keydown", onKey)
 		onClose?.()
 	}
@@ -188,7 +114,7 @@ export function openModal({ title, content, footer, onClose }) {
 		if (event.key === "Escape") close()
 	}
 	modal.append(
-		el("header", {}, el("span", {}, title), el("button", { class: "icon-btn small", title: "Close", onclick: close }, "×")),
+		el("header", {}, el("span", {}, title), el("button", { class: "icon-btn small", title: "Close", "aria-label": "Close", onclick: close }, icon("close"))),
 		el("div", { class: "content" }, content),
 		footer ? el("footer", {}, footer) : null,
 	)
@@ -203,7 +129,7 @@ export function openModal({ title, content, footer, onClose }) {
 
 export function showContextMenu(x, y, items) {
 	const menu = $("#context-menu")
-	menu.innerHTML = ""
+	menu.replaceChildren()
 	for (const item of items) {
 		if (item === "sep") {
 			menu.append(el("div", { class: "sep" }))

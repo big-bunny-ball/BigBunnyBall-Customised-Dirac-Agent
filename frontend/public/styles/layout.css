@@ -1,0 +1,149 @@
+/* App shell: top bar, four panes, resizers, expanded chat. */
+
+.app {
+	position: relative;
+	z-index: 1;
+	display: flex;
+	flex-direction: column;
+	height: 100vh;
+}
+
+.topbar {
+	height: var(--topbar-h);
+	flex: 0 0 var(--topbar-h);
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--sp-4);
+	padding: 0 var(--sp-4);
+	background: var(--bg-1);
+	border-bottom: var(--outline) solid var(--line);
+}
+.topbar-left,
+.topbar-right {
+	display: flex;
+	align-items: center;
+	gap: var(--sp-3);
+	min-width: 0;
+}
+.brand {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-family: var(--font-display);
+	font-weight: 700;
+	font-size: var(--fs-md);
+	letter-spacing: 0.16em;
+	color: var(--text);
+	white-space: nowrap;
+}
+.brand-mark {
+	width: 12px;
+	height: 16px;
+	background: var(--accent);
+	transform: skewX(-14deg);
+	border: var(--outline) solid var(--ink);
+	box-shadow: 2px 2px 0 var(--ink);
+}
+.crumbs {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	color: var(--muted);
+	font-size: var(--fs-sm);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.crumbs .sep {
+	color: var(--faint);
+}
+
+.panes {
+	flex: 1 1 auto;
+	display: flex;
+	min-height: 0;
+}
+.pane {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	min-width: 0;
+	background: var(--panel);
+	border-right: var(--outline) solid var(--line);
+}
+.pane-files {
+	border-right: none;
+}
+.pane-sessions {
+	flex: 0 0 var(--w-sessions);
+}
+.pane-chat {
+	flex: 1 1 0;
+	min-width: 360px;
+	background: var(--bg);
+}
+.pane-editor {
+	flex: 0 0 var(--w-editor);
+	min-width: 280px;
+}
+.pane-files {
+	flex: 0 0 var(--w-files);
+}
+
+.panes[data-sessions="0"] .pane-sessions,
+.panes[data-editor="0"] .pane-editor,
+.panes[data-files="0"] .pane-files,
+.panes[data-sessions="0"] .resizer[data-resize="sessions"],
+.panes[data-editor="0"] .resizer[data-resize="editor"],
+.panes[data-files="0"] .resizer[data-resize="files"] {
+	display: none;
+}
+
+.panes[data-chat="expanded"] .pane-sessions,
+.panes[data-chat="expanded"] .pane-editor,
+.panes[data-chat="expanded"] .pane-files,
+.panes[data-chat="expanded"] .resizer {
+	display: none;
+}
+.panes[data-chat="expanded"] .pane-chat {
+	flex: 1 1 auto;
+	border-right: none;
+}
+
+.resizer {
+	flex: 0 0 6px;
+	position: relative;
+	cursor: col-resize;
+	background: transparent;
+	touch-action: none;
+}
+.resizer::after {
+	content: "";
+	position: absolute;
+	inset: 0 2px;
+	background: transparent;
+	transition: background 0.12s ease;
+}
+.resizer:hover::after,
+.resizer.dragging::after {
+	background: var(--accent);
+}
+body.resizing {
+	cursor: col-resize;
+	user-select: none;
+}
+
+@media (max-width: 1180px) {
+	.panes:not([data-chat="expanded"]) .pane-editor,
+	.panes:not([data-chat="expanded"]) .resizer[data-resize="editor"] {
+		display: none;
+	}
+}
+@media (max-width: 900px) {
+	.panes:not([data-chat="expanded"]) .pane-files,
+	.panes:not([data-chat="expanded"]) .resizer[data-resize="files"] {
+		display: none;
+	}
+}

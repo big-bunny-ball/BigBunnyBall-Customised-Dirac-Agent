@@ -1,9 +1,16 @@
-// Chat pane: message model built from ACP session updates, rendering, composer and permissions.
+// Chat pane: transcript model, windowed rendering, streamed reveal, tool cards, composer.
 
 import { api } from "./api.js"
-import { $, el, formatTokens, renderMarkdown, toast } from "./util.js"
+import { $, el, formatTokens, openModal, toast } from "./util.js"
+import { icon, setIcon } from "./icons.js"
+import { renderMarkdown } from "./markdown.js"
+import { createRevealQueue } from "./typewriter.js"
+import { buildToolBody, toolBodyIsLong, toolIconName, toolMeta, toolTitle } from "./tools.js"
 
 const TURN_DIVIDER_LABEL = "Task completed"
+const WINDOW = 80
+const BAR_OPTIONS = new Set(["reasoning_effort", "model", "yolo"])
+const RING = 94.25
 
 function textOf(content) {
 	if (!content) return ""
@@ -20,125 +27,124 @@ function cleanUserText(text) {
 		.trim()
 }
 
-function toolContentText(content) {
-	if (!Array.isArray(content)) return ""
-	const parts = []
-	for (const block of content) {
-		if (!block) continue
-		if (block.type === "content") {
-			const inner = block.content
-			if (inner?.type === "text") parts.push(inner.text ?? "")
-			else if (typeof inner === "string") parts.push(inner)
-		} else if (block.type === "diff") {
-			parts.push(`--- ${block.path}\n+++ ${block.path}\n${String(block.newText ?? "").slice(0, 4000)}`)
-		} else if (block.type === "terminal") {
-			parts.push(`[terminal ${block.terminalId}]`)
-		}
-	}
-	return parts.join("\n")
-}
-
-function toolBodyText(item) {
-	const parts = []
-	const input = item.rawInput
-	if (input && typeof input === "object") {
-		if (Array.isArray(input.commands)) parts.push(input.commands.join("\n"))
-		else if (typeof input.text === "string") parts.push(input.text)
-		else parts.push(JSON.stringify(input, null, 2))
-	} else if (typeof input === "string") {
-		parts.push(input)
-	}
-	const contentText = toolContentText(item.content)
-	if (contentText) parts.push(contentText)
-	if (item.rawOutput !== undefined && item.rawOutput !== null) {
-		const output = typeof item.rawOutput === "string" ? item.rawOutput : JSON.stringify(item.rawOutput, null, 2)
-		if (output && output !== contentText) parts.push(output)
-	}
-	return parts.join("\n\n").trim()
-}
-
 export function initChat(app) {
 	const messagesEl = $("#messages")
 	const headEl = $("#chat-head")
 	const form = $("#composer")
 	const textarea = $("#prompt")
-	const modeSelect = $("#mode-select")
+	const effortSelect = $("#effort-select")
 	const modelSelect = $("#model-select")
-	const autoApprove = $("#auto-approve")
 	const yolo = $("#yolo")
+	const yoloToggle = $("#yolo-toggle")
 	const sendBtn = $("#send-btn")
 	const stopBtn = $("#stop-btn")
-	const usageEl = $("#usage")
+	const attachBtn = $("#attach-btn")
+	const attachPopover = $("#attach-popover")
+	const optionsBtn = $("#options-btn")
+	const optionsPopover = $("#options-popover")
+	const optionsBody = $("#options-body")
+	const ctxMeter = $("#ctx-meter")
+	const ctxFill = $("#ctx-fill")
+	const ctxLabel = $("#ctx-label")
 
 	const items = []
 	const nodes = new Map()
+	const toolIndex = new Map()
+	const reveal = createRevealQueue()
 	let nextId = 1
+	let renderStart = 0
 	let planItem = null
 	let lastUpdateAt = 0
+	let scrollFrame = 0
+	let deferMount = false
+	let forceScroll = false
+	let currentSessionId = null
 
+	setIcon(attachBtn, "paperclip")
+	setIcon(optionsBtn, "sliders")
+
+	// ------------------------------------------------------------ scrolling
 	function scrollToEnd(force = false) {
-		const nearBottom = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 140
-		if (force || nearBottom) messagesEl.scrollTop = messagesEl.scrollHeight
+		forceScroll = forceScroll || force
+		if (scrollFrame) return
+		scrollFrame = requestAnimationFrame(() => {
+			scrollFrame = 0
+			const nearBottom = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 160
+			if (forceScroll || nearBottom) messagesEl.scrollTop = messagesEl.scrollHeight
+			forceScroll = false
+		})
 	}
 
-	function clear() {
-		items.length = 0
-		nodes.clear()
-		planItem = null
-		messagesEl.innerHTML = ""
-	}
-
-	function showEmpty(text) {
-		messagesEl.innerHTML = ""
-		messagesEl.append(el("div", { class: "empty" }, text))
-	}
-
+	// ------------------------------------------------------------ rendering
 	function render(item) {
 		switch (item.kind) {
 			case "user":
-				return el("div", { class: "msg user" }, el("div", { class: "bubble" }, item.text))
-			case "assistant":
-				return el("div", { class: "msg assistant" }, el("div", { class: "body", html: renderMarkdown(item.text) }))
+				return el(
+					"div",
+					{ class: "msg user" },
+					el("div", { class: "bubble" }, el("span", { class: "role-tag" }, "You"), el("div", { class: "text" }, item.text)),
+				)
+			case "assistant": {
+				const html = renderMarkdown(item.shown ?? item.text, { streaming: item.streaming })
+				return el(
+					"div",
+					{ class: "msg assistant" },
+					el("div", { class: "avatar" }, icon("bolt")),
+					el(
+						"div",
+						{ class: "body" },
+						el("span", { class: "role-tag" }, "Dirac"),
+						el("div", { class: "md", html: item.streaming ? `${html}<span class="caret"></span>` : html }),
+					),
+				)
+			}
 			case "thinking": {
 				const details = el(
 					"details",
 					{ class: "msg thinking" },
-					el("summary", {}, "Thinking"),
-					el("div", { class: "text" }, item.text),
+					el("summary", {}, icon("chevronRight", "chev"), icon("sparkle"), el("span", {}, "Thinking")),
+					el("div", { class: "text" }, item.shown ?? item.text),
 				)
-				if (item.open) details.open = true
+				details.open = item.open === true
+				details.addEventListener("toggle", () => {
+					if (details.open === item.open) return
+					item.open = details.open
+					item.userToggled = true
+				})
 				return details
 			}
 			case "tool": {
-				const bodyText = toolBodyText(item)
-				const node = el(
-					"div",
-					{ class: "msg tool" },
-					el(
-						"div",
-						{ class: "tool-head" },
-						el("span", { class: `dot ${item.status ?? ""}` }),
-						el("span", { class: "name" }, item.name || "tool"),
-						el("span", { class: "title" }, item.title ?? ""),
-					),
-					el("div", { class: `tool-body ${item.expanded ? "" : "collapsed"}` }, bodyText),
-				)
-				if (bodyText.length > 700) {
-					node.append(
-						el(
-							"div",
-							{
-								class: "tool-toggle",
-								onclick: () => {
-									item.expanded = !item.expanded
-									update(item)
-								},
-							},
-							item.expanded ? "Show less" : "Show more",
-						),
-					)
+				const details = el("details", { class: "msg tool", dataset: { status: item.status ?? "pending" } })
+				const body = el("div", { class: `tool-body ${item.expanded ? "" : "collapsed"}` }, buildToolBody(item))
+				if (toolBodyIsLong(item)) {
+					const more = el("button", { class: "tool-more", type: "button" }, item.expanded ? "Show less" : "Show more")
+					more.addEventListener("click", () => {
+						item.expanded = !item.expanded
+						body.classList.toggle("collapsed", !item.expanded)
+						more.textContent = item.expanded ? "Show less" : "Show more"
+					})
+					body.append(more)
 				}
-				return node
+				details.append(
+					el(
+						"summary",
+						{ class: "tool-head" },
+						el("span", { class: "led" }),
+						el("span", { class: "tool-icon" }, icon(toolIconName(item.name))),
+						el("span", { class: "tool-name" }, item.name || "tool"),
+						el("span", { class: "tool-title" }, toolTitle(item)),
+						el("span", { class: "tool-meta" }, toolMeta(item)),
+						icon("chevronRight", "chev"),
+					),
+					body,
+				)
+				details.open = item.open !== false
+				details.addEventListener("toggle", () => {
+					if (details.open === item.open) return
+					item.open = details.open
+					item.userToggled = true
+				})
+				return details
 			}
 			case "permission": {
 				const actions = el("div", { class: "actions" })
@@ -163,63 +169,150 @@ export function initChat(app) {
 					actions,
 				)
 			}
-			case "divider":
-				return el("div", { class: "divider" }, item.text)
-			case "notice": {
-				const node = el("div", { class: `msg notice ${item.error ? "error" : ""}` }, item.text)
-				if (item.action) {
-					node.append(" ", el("button", { class: "btn ghost", onclick: item.action }, item.actionLabel ?? "Retry"))
-				}
-				return node
-			}
 			case "plan": {
 				const entries = item.entries.map((entry) =>
 					el(
 						"div",
-						{ class: "plan-entry" },
-						el("span", { class: "status" }, entry.status === "completed" ? "✓" : entry.status === "in_progress" ? "•" : "◦"),
-						el("span", {}, entry.content ?? ""),
+						{ class: "plan-entry", dataset: { status: entry.status ?? "pending" } },
+						el("span", { class: "status" }, icon(entry.status === "completed" ? "check" : entry.status === "in_progress" ? "dot" : "circle")),
+						el("span", { class: "content" }, entry.content ?? ""),
 					),
 				)
-				return el("div", { class: "msg plan" }, el("h5", {}, "Plan"), ...entries)
+				return el("div", { class: "msg plan" }, el("div", { class: "plan-head" }, icon("target"), "Plan"), ...entries)
+			}
+			case "divider":
+				return el("div", { class: "divider" }, el("span", { class: "divider-label" }, item.text))
+			case "notice": {
+				const node = el("div", { class: `msg notice ${item.error ? "error" : ""}` }, icon(item.error ? "alert" : "info"), el("span", {}, item.text))
+				if (item.action) {
+					node.append(el("button", { class: "btn ghost", onclick: item.action }, item.actionLabel ?? "Retry"))
+				}
+				return node
 			}
 			default:
 				return el("div", { class: "msg notice" }, JSON.stringify(item))
 		}
 	}
 
-	function add(item) {
-		item.id = item.id ?? `m${nextId++}`
-		items.push(item)
+	function mount(item) {
 		const node = render(item)
 		nodes.set(item.id, node)
-		if (messagesEl.querySelector(".empty")) messagesEl.innerHTML = ""
 		messagesEl.append(node)
-		scrollToEnd(item.kind === "user")
-		return item
 	}
 
 	function update(item) {
 		const node = nodes.get(item.id)
-		if (!node) return add(item)
+		if (!node) return
+		if (item.kind === "assistant") {
+			const body = node.querySelector(".md")
+			if (body) {
+				const html = renderMarkdown(item.shown ?? item.text, { streaming: item.streaming })
+				body.innerHTML = item.streaming ? `${html}<span class="caret"></span>` : html
+				scrollToEnd()
+				return
+			}
+		}
+		if (item.kind === "thinking") {
+			const text = node.querySelector(".text")
+			if (text) {
+				text.textContent = item.shown ?? item.text
+				scrollToEnd()
+				return
+			}
+		}
 		const fresh = render(item)
 		node.replaceWith(fresh)
 		nodes.set(item.id, fresh)
 		scrollToEnd()
 	}
 
+	function ensureEarlier() {
+		let button = messagesEl.querySelector(".earlier")
+		if (renderStart <= 0) {
+			button?.remove()
+			return
+		}
+		if (!button) {
+			button = el("button", { class: "earlier", type: "button", onclick: showEarlier })
+			messagesEl.prepend(button)
+		}
+		button.textContent = `Show earlier messages (${renderStart} hidden)`
+	}
+
+	function prune() {
+		const rendered = items.length - renderStart
+		if (rendered <= WINDOW) return
+		const removeCount = rendered - WINDOW
+		for (let index = renderStart; index < renderStart + removeCount; index++) {
+			nodes.get(items[index].id)?.remove()
+			nodes.delete(items[index].id)
+		}
+		renderStart += removeCount
+		ensureEarlier()
+	}
+
+	function showEarlier() {
+		const from = Math.max(0, renderStart - WINDOW)
+		const before = messagesEl.scrollHeight
+		const fragment = document.createDocumentFragment()
+		for (let index = from; index < renderStart; index++) {
+			const node = render(items[index])
+			nodes.set(items[index].id, node)
+			fragment.append(node)
+		}
+		messagesEl.insertBefore(fragment, messagesEl.querySelector(".earlier") ?? messagesEl.firstChild)
+		renderStart = from
+		ensureEarlier()
+		messagesEl.scrollTop += messagesEl.scrollHeight - before
+	}
+
+	// ------------------------------------------------------------ model
+	function push(item) {
+		item.id ??= `m${nextId++}`
+		items.push(item)
+		if (item.toolCallId) toolIndex.set(item.toolCallId, item)
+		return item
+	}
+
+	function add(item) {
+		push(item)
+		if (deferMount) return item
+		if (messagesEl.querySelector(".empty")) messagesEl.replaceChildren()
+		mount(item)
+		prune()
+		scrollToEnd(item.kind === "user")
+		return item
+	}
+
 	function lastItem() {
 		return items.at(-1) ?? null
 	}
 
-	/** Close the finished turn with a divider, unless there is nothing to close. */
+	function clear() {
+		items.length = 0
+		nodes.clear()
+		toolIndex.clear()
+		reveal.clear()
+		planItem = null
+		renderStart = 0
+		messagesEl.replaceChildren()
+		deferMount = false
+	}
+
+	function hasContent() {
+		return items.length > 0
+	}
+
+	function showEmpty(text) {
+		messagesEl.replaceChildren(el("div", { class: "empty" }, text))
+	}
+
 	function addTurnDivider() {
 		const last = lastItem()
 		if (!last || last.kind === "divider" || last.kind === "user") return
 		add({ kind: "divider", text: TURN_DIVIDER_LABEL })
 	}
 
-	/** Close a replayed session's last turn once its update stream has gone quiet. */
 	function flushTurnDivider() {
 		if (Date.now() - lastUpdateAt < 200) return
 		addTurnDivider()
@@ -234,32 +327,49 @@ export function initChat(app) {
 		add({ kind: "user", text })
 	}
 
-	function appendStream(kind, text) {
-		if (!text) return
+	function appendAssistantInstant(text) {
 		const last = lastItem()
-		if (last?.kind === kind) {
-			last.text += text
-			update(last)
-			return
-		}
-		add({ kind, text })
+		if (last?.kind === "assistant" && last.text === text) return
+		add({ kind: "assistant", text, shown: text })
 	}
 
-	function upsertTool(update) {
-		const existing = items.find((item) => item.kind === "tool" && item.toolCallId === update.toolCallId)
-		const name = update.name ?? existing?.name ?? "tool"
-		// The respond tool is an internal turn marker: its text arrives as an assistant
-		// message and turn boundaries are drawn by addTurnDivider().
+	function appendStream(kind, text) {
+		if (!text) return
+		let item = lastItem()
+		if (!item || item.kind !== kind || item.closed) {
+			item = add({ kind, text: "", shown: "", streaming: true, open: kind === "thinking" })
+		}
+		item.text += text
+		item.streaming = true
+		reveal.push(item.id, item.text, (shown, done) => {
+			item.shown = shown
+			if (done) item.streaming = false
+			update(item)
+		})
+	}
+
+	function upsertTool(call) {
+		const existing = toolIndex.get(call.toolCallId)
+		const name = call.name ?? existing?.name ?? "tool"
+		// The respond tool is an internal turn marker: its text arrives as an assistant message.
 		if (name === "respond") return
-		const item = existing ?? { kind: "tool", toolCallId: update.toolCallId, name, title: "", status: "pending", content: [] }
-		if (update.name !== undefined) item.name = update.name
-		if (update.title !== undefined) item.title = update.title
-		if (update.status !== undefined) item.status = update.status
-		if (update.content !== undefined) item.content = update.content
-		if (update.rawInput !== undefined) item.rawInput = update.rawInput
-		if (update.rawOutput !== undefined) item.rawOutput = update.rawOutput
-		if (existing) update(item)
-		else add(item)
+		let item = existing
+		if (!item) {
+			item = push({ kind: "tool", toolCallId: call.toolCallId, name, title: "", status: "pending", content: [], open: true, startedAt: Date.now() })
+			if (messagesEl.querySelector(".empty")) messagesEl.replaceChildren()
+			mount(item)
+			prune()
+		}
+		if (call.name !== undefined) item.name = call.name
+		if (call.title !== undefined) item.title = call.title
+		if (call.status !== undefined) item.status = call.status
+		if (call.content !== undefined) item.content = call.content
+		if (call.rawInput !== undefined) item.rawInput = call.rawInput
+		if (call.rawOutput !== undefined) item.rawOutput = call.rawOutput
+		const finished = item.status === "completed" || item.status === "failed"
+		if (finished && !item.endedAt) item.endedAt = Date.now()
+		if (!item.userToggled) item.open = !finished
+		update(item)
 	}
 
 	function setPlan(entries) {
@@ -272,10 +382,57 @@ export function initChat(app) {
 		planItem = add({ kind: "plan", entries })
 	}
 
+	function buildFromTranscript(messages) {
+		const pendingTools = []
+		deferMount = true
+		for (const message of messages) {
+			for (const part of message.parts) {
+				if (part.type === "text") {
+					if (message.role === "user") {
+						appendUser(part.text)
+					} else {
+						const text = String(part.text ?? "").trim()
+						if (text) appendAssistantInstant(text)
+					}
+				} else if (part.type === "thinking") {
+					push({ kind: "thinking", text: part.text, shown: part.text, open: false })
+				} else if (part.type === "tool_use") {
+					if (part.name === "respond") {
+						const text = String(part.input?.text ?? "").trim()
+						if (text) appendAssistantInstant(text)
+						pendingTools.push(null)
+						continue
+					}
+					const item = push({
+						kind: "tool",
+						toolCallId: `t${nextId++}`,
+						name: part.name,
+						title: "",
+						status: "completed",
+						content: [],
+						rawInput: part.input,
+						open: false,
+					})
+					pendingTools.push(item)
+				} else if (part.type === "tool_result") {
+					const target = pendingTools.shift()
+					if (target) target.rawOutput = part.text
+				}
+			}
+		}
+	}
+
+	function mountWindow() {
+		renderStart = Math.max(0, items.length - WINDOW)
+		for (let index = renderStart; index < items.length; index++) mount(items[index])
+		ensureEarlier()
+	}
+
+	// ------------------------------------------------------------ permissions
 	async function resolvePermission(item, optionId) {
 		const sessionId = app.state.activeSessionId
 		try {
-			await api.post(`/api/sessions/${sessionId}/permission`, { requestId: item.requestId, optionId })
+			await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/permission`, { requestId: item.requestId, optionId })
 			item.resolved = true
 			item.outcome = item.options.find((option) => option.optionId === optionId)?.name ?? "allowed"
 			update(item)
@@ -284,34 +441,45 @@ export function initChat(app) {
 		}
 	}
 
+	// ------------------------------------------------------------ config
+	function optionRow(option) {
+		if (option.type === "boolean") {
+			const input = el("input", { type: "checkbox", onchange: () => setConfig(option.id, input.checked) })
+			input.checked = Boolean(option.currentValue)
+			return el("label", { class: "opt-row" }, el("span", { class: "opt-label" }, option.name ?? option.id), el("span", { class: "switch" }, input, el("span")))
+		}
+		const select = el("select", { class: "select", onchange: () => setConfig(option.id, select.value) })
+		for (const choice of option.options ?? []) select.append(el("option", { value: choice.value }, choice.name ?? choice.value))
+		select.value = String(option.currentValue ?? "")
+		return el("label", { class: "opt-row" }, el("span", { class: "opt-label" }, option.name ?? option.id), select)
+	}
+
+	function fillSelect(select, option) {
+		if (!option || option.type !== "select") {
+			select.hidden = true
+			return
+		}
+		select.hidden = false
+		select.replaceChildren()
+		for (const choice of option.options ?? []) select.append(el("option", { value: choice.value }, choice.name ?? choice.value))
+		select.value = String(option.currentValue ?? "")
+	}
+
 	function setConfigOptions(options) {
 		const sessionId = app.state.activeSessionId
 		if (!sessionId) return
 		const runtime = (app.state.runtime[sessionId] ??= {})
 		runtime.configOptions = options ?? []
 		const byId = new Map(runtime.configOptions.map((option) => [option.id, option]))
-
-		const fill = (select, option) => {
-			if (!option || option.type !== "select") {
-				select.hidden = true
-				return
-			}
-			select.hidden = false
-			select.innerHTML = ""
-			for (const choice of option.options ?? []) {
-				select.append(el("option", { value: choice.value }, choice.name ?? choice.value))
-			}
-			select.value = String(option.currentValue ?? "")
-		}
-		fill(modeSelect, byId.get("mode"))
-		fill(modelSelect, byId.get("model"))
-
-		const auto = byId.get("auto_approve")
+		fillSelect(effortSelect, byId.get("reasoning_effort"))
+		fillSelect(modelSelect, byId.get("model"))
 		const yoloOption = byId.get("yolo")
-		autoApprove.parentElement.hidden = !auto
-		yolo.parentElement.hidden = !yoloOption
-		if (auto) autoApprove.checked = Boolean(auto.currentValue)
+		yoloToggle.hidden = !yoloOption
 		if (yoloOption) yolo.checked = Boolean(yoloOption.currentValue)
+		const rest = runtime.configOptions.filter((option) => !BAR_OPTIONS.has(option.id))
+		optionsBody.replaceChildren(...rest.map(optionRow))
+		optionsBtn.hidden = rest.length === 0
+		if (rest.length === 0) optionsPopover.hidden = true
 	}
 
 	function setMode(modeId) {
@@ -321,7 +489,7 @@ export function initChat(app) {
 		runtime.currentModeId = modeId
 		const option = (runtime.configOptions ?? []).find((entry) => entry.id === "mode")
 		if (option) option.currentValue = modeId
-		if (!modeSelect.hidden) modeSelect.value = modeId
+		setConfigOptions(runtime.configOptions)
 	}
 
 	function setUsage(usage) {
@@ -329,7 +497,13 @@ export function initChat(app) {
 		if (!sessionId) return
 		const runtime = (app.state.runtime[sessionId] ??= {})
 		runtime.usage = usage
-		usageEl.textContent = usage?.used ? `${formatTokens(usage.used)} / ${formatTokens(usage.size)} ctx` : ""
+		const used = Number(usage?.used ?? usage?.tokensIn ?? 0)
+		const size = Number(usage?.size ?? usage?.contextWindow ?? 0)
+		const percent = size > 0 ? Math.min(100, Math.round((used / size) * 100)) : 0
+		ctxFill.style.strokeDashoffset = String(RING * (1 - percent / 100))
+		ctxLabel.textContent = `${percent}%`
+		ctxMeter.dataset.level = percent >= 85 ? "high" : percent >= 60 ? "mid" : "low"
+		ctxMeter.title = size > 0 ? `Context: ${formatTokens(used)} of ${formatTokens(size)}` : "Context usage"
 	}
 
 	function setBusy(busy) {
@@ -337,8 +511,9 @@ export function initChat(app) {
 		stopBtn.hidden = !busy
 	}
 
+	// ------------------------------------------------------------ head + session
 	function renderHead(session) {
-		headEl.innerHTML = ""
+		headEl.replaceChildren()
 		if (!session) {
 			headEl.append(el("div", { class: "title" }, "No session selected"))
 			return
@@ -350,6 +525,7 @@ export function initChat(app) {
 	}
 
 	function setSession(session) {
+		currentSessionId = session?.sessionId ?? null
 		renderHead(session)
 		clear()
 		const readOnly = !session || session.readOnly
@@ -359,51 +535,47 @@ export function initChat(app) {
 		textarea.placeholder = readOnly
 			? "This Zed session is read-only. Create a session in this project to continue."
 			: "Ask Dirac…  (Enter to send, Shift+Enter for a new line)"
-		modeSelect.hidden = true
+		effortSelect.hidden = true
 		modelSelect.hidden = true
-		autoApprove.parentElement.hidden = true
-		yolo.parentElement.hidden = true
-		usageEl.textContent = ""
+		yoloToggle.hidden = true
+		optionsBtn.hidden = true
+		optionsPopover.hidden = true
+		attachPopover.hidden = true
+		ctxFill.style.strokeDashoffset = String(RING)
+		ctxLabel.textContent = "0%"
+		ctxMeter.dataset.level = "low"
 		setBusy(false)
+		autoGrow()
 		if (!session) showEmpty("Select a session on the left, or create one.")
+		else if (!session.readOnly) showEmpty("Ask Dirac anything about this project.")
 	}
 
 	async function loadTranscript(session) {
-		const { messages } = await api.get(`/api/sessions/${encodeURIComponent(session.sessionId)}/transcript?source=zed`)
+		const source = session.source === "zed" ? "zed" : "frontend"
+		const { messages } = await api.get(`/api/sessions/${encodeURIComponent(session.sessionId)}/transcript?source=${source}`)
 		clear()
-		for (const message of messages) {
-			for (const part of message.parts) {
-				if (part.type === "text") {
-					const text = message.role === "user" ? cleanUserText(part.text) : part.text
-					if (text) {
-						if (message.role === "user") appendUser(text)
-						else add({ kind: "assistant", text })
-					}
-				} else if (part.type === "thinking") {
-					add({ kind: "thinking", text: part.text })
-				} else if (part.type === "tool_use") {
-					if (part.name === "respond") {
-						// Zed keeps the visible answer inside the respond call, not in a text part.
-						const text = String(part.input?.text ?? "").trim()
-						const last = lastItem()
-						if (text && !(last?.kind === "assistant" && last.text === text)) add({ kind: "assistant", text })
-						continue
-					}
-					add({ kind: "tool", toolCallId: `t${nextId}`, name: part.name, title: "", status: "completed", content: [], rawInput: part.input })
-				} else if (part.type === "tool_result") {
-					const last = lastItem()
-					if (last?.kind === "tool") {
-						last.rawOutput = part.text
-						update(last)
-					}
-				}
-			}
+		buildFromTranscript(messages)
+		deferMount = false
+		if (!items.length) {
+			showEmpty("No messages in this session's current history.")
+			return
 		}
-		if (!items.length) showEmpty("No messages in this session's current history.")
+		mountWindow()
 		addTurnDivider()
 		scrollToEnd(true)
 	}
 
+	function waitForQuiet(ms = 300) {
+		return new Promise((resolve) => {
+			const check = () => {
+				if (Date.now() - lastUpdateAt >= ms) resolve()
+				else setTimeout(check, 60)
+			}
+			check()
+		})
+	}
+
+	// ------------------------------------------------------------ events
 	function handleUpdate(sessionId, update) {
 		if (sessionId !== app.state.activeSessionId || !update) return
 		lastUpdateAt = Date.now()
@@ -454,6 +626,7 @@ export function initChat(app) {
 			options: event.options ?? [],
 			resolved: false,
 		})
+		app.hud?.pulse()
 	}
 
 	function handlePermissionResolved(event) {
@@ -467,23 +640,114 @@ export function initChat(app) {
 
 	function handlePromptDone(event) {
 		if (event.sessionId !== app.state.activeSessionId) return
+		reveal.flushAll()
+		for (const item of items) {
+			if (item.kind !== "thinking" || !item.open || item.userToggled) continue
+			item.open = false
+			const node = nodes.get(item.id)
+			if (!node) continue
+			const fresh = render(item)
+			node.replaceWith(fresh)
+			nodes.set(item.id, fresh)
+		}
 		if (event.stopReason === "cancelled") add({ kind: "notice", text: "Turn cancelled." })
 		else addTurnDivider()
+		app.hud?.sweep()
 	}
 
 	function handlePromptError(event) {
 		if (event.sessionId !== app.state.activeSessionId) return
+		reveal.flushAll()
 		add({ kind: "notice", error: true, text: `Turn failed: ${event.error}` })
 	}
 
 	function handleAgentExit(event) {
 		if (event.sessionId !== app.state.activeSessionId) return
+		reveal.flushAll()
 		add({
 			kind: "notice",
 			text: "The agent process stopped.",
 			actionLabel: "Reopen",
 			action: () => app.reopenActiveSession(),
 		})
+	}
+
+	// ------------------------------------------------------------ composer
+	function autoGrow() {
+		textarea.style.height = "auto"
+		textarea.style.height = `${Math.min(240, textarea.scrollHeight)}px`
+	}
+
+	function insertText(text) {
+		const start = textarea.selectionStart ?? textarea.value.length
+		const end = textarea.selectionEnd ?? textarea.value.length
+		textarea.setRangeText(text, start, end, "end")
+		textarea.focus()
+		autoGrow()
+	}
+
+	function closePopovers() {
+		optionsPopover.hidden = true
+		attachPopover.hidden = true
+	}
+
+	async function pickFile() {
+		const session = app.state.sessions.find((entry) => entry.sessionId === app.state.activeSessionId)
+		const root = session?.projectPath ?? ""
+		const input = el("input", { type: "text", value: root, spellcheck: "false" })
+		const list = el("div", { class: "dir-list" })
+		const status = el("div", { class: "hint" }, "Pick a file to reference.")
+		const insert = (text) => {
+			insertText(`@${text} `)
+			close()
+		}
+		async function browse(path) {
+			try {
+				const data = await api.get(`/api/fs/list?path=${encodeURIComponent(path ?? "")}`)
+				input.value = data.path
+				list.replaceChildren()
+				if (data.parent) list.append(el("div", { class: "dir-row up", onclick: () => browse(data.parent) }, ".."))
+				for (const entry of data.entries) {
+					list.append(
+						el(
+							"div",
+							{ class: "dir-row", onclick: () => (entry.type === "dir" ? browse(entry.path) : insert(entry.path)) },
+							entry.name,
+						),
+					)
+				}
+				status.textContent = `${data.entries.length} entries`
+			} catch (error) {
+				status.textContent = error.message
+			}
+		}
+		const { close } = openModal({
+			title: "Insert file path",
+			content: el("div", {}, el("div", { class: "row" }, input), list, status),
+			footer: [
+				el("button", { class: "btn ghost", onclick: () => close() }, "Cancel"),
+				el("button", { class: "btn primary", onclick: () => insert(input.value.trim()) }, "Insert"),
+			],
+		})
+		browse(root)
+	}
+
+	function attachPreview() {
+		const file = app.state.openFiles.find((entry) => entry.path === app.state.activeFile)
+		if (!file) {
+			toast("Open a file in the editor first.", "error")
+			return
+		}
+		insertText(`\n\`\`\`${file.language}\n${file.content.slice(0, 6000)}\n\`\`\`\n`)
+	}
+
+	function attachSelection() {
+		const selection = app.panels?.getSelection?.()
+		if (!selection) {
+			toast("Select some text in the editor first.", "error")
+			return
+		}
+		insertText(`\n\`\`\`\n${selection}\n\`\`\`\n`)
 	}
 
 	async function send() {
@@ -499,6 +763,10 @@ export function initChat(app) {
 			await app.ensureSessionOpen(session)
 			appendUser(text)
 			textarea.value = ""
+			autoGrow()
+			const rect = sendBtn.getBoundingClientRect()
+			app.hud?.burst(rect.left + rect.width / 2, rect.top + rect.height / 2)
+			app.hud?.press(sendBtn)
 			await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/prompt`, { text })
 		} catch (error) {
 			toast(error.message, "error")
@@ -526,9 +794,9 @@ export function initChat(app) {
 			send()
 		}
 	})
-	modeSelect.addEventListener("change", () => setConfig("mode", modeSelect.value))
+	textarea.addEventListener("input", autoGrow)
+	effortSelect.addEventListener("change", () => setConfig("reasoning_effort", effortSelect.value))
 	modelSelect.addEventListener("change", () => setConfig("model", modelSelect.value))
-	autoApprove.addEventListener("change", () => setConfig("auto_approve", autoApprove.checked))
 	yolo.addEventListener("change", () => setConfig("yolo", yolo.checked))
 	stopBtn.addEventListener("click", async () => {
 		const sessionId = app.state.activeSessionId
@@ -538,6 +806,36 @@ export function initChat(app) {
 		} catch (error) {
 			toast(error.message, "error")
 		}
+	})
+	optionsBtn.addEventListener("click", (event) => {
+		event.stopPropagation()
+		attachPopover.hidden = true
+		optionsPopover.hidden = !optionsPopover.hidden
+	})
+	attachBtn.addEventListener("click", (event) => {
+		event.stopPropagation()
+		optionsPopover.hidden = true
+		attachPopover.hidden = !attachPopover.hidden
+	})
+	$("#attach-file").addEventListener("click", () => {
+		closePopovers()
+		pickFile()
+	})
+	$("#attach-preview").addEventListener("click", () => {
+		closePopovers()
+		attachPreview()
+	})
+	$("#attach-selection").addEventListener("click", () => {
+		closePopovers()
+		attachSelection()
+	})
+	document.addEventListener("click", (event) => {
+		if (optionsPopover.hidden && attachPopover.hidden) return
+		if (event.target.closest?.("#options-popover, #attach-popover, #options-btn, #attach-btn")) return
+		closePopovers()
+	})
+	document.addEventListener("keydown", (event) => {
+		if (event.key === "Escape") closePopovers()
 	})
 
 	app.chat = {
@@ -555,7 +853,12 @@ export function initChat(app) {
 		setConfigOptions,
 		setMode,
 		setSession,
+		get currentSessionId() {
+			return currentSessionId
+		},
+		hasContent,
 		setUsage,
 		flushTurnDivider,
+		waitForQuiet,
 	}
 }

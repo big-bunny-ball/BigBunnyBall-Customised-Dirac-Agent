@@ -2,6 +2,7 @@
 
 import { api } from "./api.js"
 import { $, basename, el, formatRelative, openModal, showContextMenu, toast } from "./util.js"
+import { icon, setIcon } from "./icons.js"
 
 export function initSessions(app) {
 	const listEl = $("#session-list")
@@ -13,6 +14,12 @@ export function initSessions(app) {
 
 	const collapsed = new Set()
 	let renamingId = null
+
+	setIcon($("#sessions-icon"), "history")
+	setIcon(menuBtn, "more")
+	newSessionBtn.replaceChildren(icon("plus"), el("span", {}, "New"))
+	newProjectBtn.replaceChildren(icon("folderPlus"), el("span", {}, "Project"))
+	extensionsBtn.replaceChildren(icon("grid"), el("span", {}, "Extensions"))
 
 	function groups() {
 		const { sessions, projects, search, showArchived } = app.state
@@ -40,7 +47,7 @@ export function initSessions(app) {
 		if (session.running) meta.append(el("span", { class: "badge live" }, "live"))
 		if (session.archived) meta.append(el("span", { class: "badge archived" }, "archived"))
 
-		const row = el(
+		return el(
 			"div",
 			{
 				class: `session ${session.sessionId === app.state.activeSessionId ? "active" : ""}`,
@@ -54,7 +61,6 @@ export function initSessions(app) {
 			renamingId === session.sessionId ? renameInput(session) : el("div", { class: "session-title" }, session.title),
 			meta,
 		)
-		return row
 	}
 
 	function renameInput(session) {
@@ -125,7 +131,7 @@ export function initSessions(app) {
 			} catch {
 				openModal({
 					title: "Session Markdown",
-					content: el("textarea", { style: "width:100%;height:50vh;font-family:var(--mono);font-size:12px", readonly: true }, markdown),
+					content: el("textarea", { style: "width:100%;height:50vh;font-family:var(--font-mono);font-size:12px", readonly: true }, markdown),
 				})
 			}
 		} catch (error) {
@@ -220,10 +226,8 @@ export function initSessions(app) {
 				const data = await api.get(`/api/fs/browse?path=${encodeURIComponent(path ?? "")}`)
 				current = data.path
 				input.value = data.path
-				list.innerHTML = ""
-				if (data.parent) {
-					list.append(el("div", { class: "dir-row up", onclick: () => browse(data.parent) }, ".."))
-				}
+				list.replaceChildren()
+				if (data.parent) list.append(el("div", { class: "dir-row up", onclick: () => browse(data.parent) }, ".."))
 				for (const entry of data.entries) {
 					list.append(el("div", { class: "dir-row", onclick: () => browse(entry.path) }, entry.name))
 				}
@@ -259,9 +263,9 @@ export function initSessions(app) {
 	}
 
 	function render() {
-		listEl.innerHTML = ""
+		listEl.replaceChildren()
 		const all = groups()
-		const visible = all.filter((group) => group.sessions.length || app.state.projects.some((p) => p.path === group.path))
+		const visible = all.filter((group) => group.sessions.length || app.state.projects.some((project) => project.path === group.path))
 		if (!visible.length) {
 			listEl.append(el("div", { class: "session-empty" }, "No sessions yet. Add a project, then create a session."))
 			return
@@ -278,7 +282,7 @@ export function initSessions(app) {
 						render()
 					},
 				},
-				el("span", { class: "chev" }, "▾"),
+				icon("chevronDown", "chev"),
 				el("span", {}, group.name),
 				el("span", { class: "group-count" }, String(group.sessions.length)),
 			)
@@ -308,7 +312,7 @@ export function initSessions(app) {
 	})
 	newSessionBtn.addEventListener("click", newSessionDialog)
 	newProjectBtn.addEventListener("click", newProjectDialog)
-	extensionsBtn.addEventListener("click", () => app.panels.toggleExtensions())
+	extensionsBtn.addEventListener("click", () => app.panels.openExtensions())
 
 	app.sessions = { render }
 }

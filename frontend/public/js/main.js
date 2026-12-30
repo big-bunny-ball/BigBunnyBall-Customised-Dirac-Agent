@@ -1,10 +1,13 @@
-// Application bootstrap: shared state, pane toggles, SSE event routing.
+// Application bootstrap: shared state, panes, theme, SSE routing and the HUD layer.
 
 import { api, connectEvents } from "./api.js"
 import { initChat } from "./chat.js"
+import { initHud } from "./hud.js"
+import { handleMarkdownClick } from "./markdown.js"
 import { initPanels } from "./panels.js"
 import { initSessions } from "./sessions.js"
-import { $, basename, el, toast } from "./util.js"
+import { $, basename, el, setToastHook, toast } from "./util.js"
+import { setIcon } from "./icons.js"
 
 const state = {
 	projects: [],
@@ -17,6 +20,8 @@ const state = {
 	activeFile: null,
 	commands: [],
 	connected: false,
+	theme: localStorage.getItem("dirac.theme") === "zed" ? "zed" : "hud",
+	chatExpanded: localStorage.getItem("dirac.chatExpanded") === "1",
 	panes: {
 		sessions: localStorage.getItem("dirac.pane.sessions") !== "0",
 		editor: localStorage.getItem("dirac.pane.editor") !== "0",
@@ -26,6 +31,18 @@ const state = {
 
 const app = { state, api }
 const panesEl = $("#panes")
+const WIDTH_VARIABLES = { sessions: "--w-sessions", editor: "--w-editor", files: "--w-files" }
+
+// ------------------------------------------------------------------ theme + panes
+function applyTheme(theme) {
+	state.theme = theme
+	document.documentElement.dataset.theme = theme
+	localStorage.setItem("dirac.theme", theme)
+	const button = $("#toggle-theme")
+	setIcon(button, theme === "hud" ? "sun" : "bolt")
+	button.title = theme === "hud" ? "Switch to the calm Zed-like theme" : "Switch to the HUD theme"
+	app.hud?.setTheme(theme)
+}
 
 app.togglePane = (name, force) => {
 	const value = force ?? !state.panes[name]
@@ -35,6 +52,56 @@ app.togglePane = (name, force) => {
 	$(`#toggle-${name}`).classList.toggle("off", !value)
 }
 
+function setChatExpanded(value) {
+	state.chatExpanded = value
+	panesEl.dataset.chat = value ? "expanded" : "normal"
+	localStorage.setItem("dirac.chatExpanded", value ? "1" : "0")
+	const button = $("#toggle-chat-expand")
+	button.classList.toggle("active", value)
+	setIcon(button, value ? "collapse" : "expand")
+	button.title = value ? "Restore the panes (Ctrl+Shift+E)" : "Expand chat (Ctrl+Shift+E)"
+}
+
+function applyStoredWidths() {
+	for (const [name, variable] of Object.entries(WIDTH_VARIABLES)) {
+		const stored = Number(localStorage.getItem(`dirac.width.${name}`))
+		if (stored > 120) document.documentElement.style.setProperty(variable, `${stored}px`)
+	}
+}
+
+function initResizers() {
+	for (const handle of document.querySelectorAll(".resizer")) {
+		handle.addEventListener("pointerdown", (event) => {
+			const name = handle.dataset.resize
+			const pane = $(`#pane-${name}`)
+			if (!name || !pane) return
+			event.preventDefault()
+			handle.setPointerCapture(event.pointerId)
+			handle.classList.add("dragging")
+			document.body.classList.add("resizing")
+			const startX = event.clientX
+			const startWidth = pane.getBoundingClientRect().width
+			const variable = WIDTH_VARIABLES[name]
+			const onMove = (move) => {
+				const delta = move.clientX - startX
+				const width = name === "files" ? startWidth - delta : startWidth + delta
+				const clamped = Math.max(180, Math.min(Math.round(window.innerWidth * 0.6), Math.round(width)))
+				document.documentElement.style.setProperty(variable, `${clamped}px`)
+			}
+			const onUp = () => {
+				handle.removeEventListener("pointermove", onMove)
+				handle.removeEventListener("pointerup", onUp)
+				handle.classList.remove("dragging")
+				document.body.classList.remove("resizing")
+				localStorage.setItem(`dirac.width.${name}`, String(Math.round(pane.getBoundingClientRect().width)))
+			}
+			handle.addEventListener("pointermove", onMove)
+			handle.addEventListener("pointerup", onUp)
+		})
+	}
+}
+
+// ------------------------------------------------------------------ chrome
 app.updateStatusPill = () => {
 	const pill = $("#status-pill")
 	const session = state.sessions.find((entry) => entry.sessionId === state.activeSessionId)
@@ -66,7 +133,7 @@ app.updateStatusPill = () => {
 
 function renderCrumbs() {
 	const crumbs = $("#crumbs")
-	crumbs.innerHTML = ""
+	crumbs.replaceChildren()
 	const session = state.sessions.find((entry) => entry.sessionId === state.activeSessionId)
 	if (!session) return
 	if (session.projectPath) {
@@ -101,42 +168,57 @@ app.updateSessionTitle = (sessionId, title) => {
 	}
 }
 
+// ------------------------------------------------------------------ sessions
 app.ensureSessionOpen = async (session) => {
 	const runtime = (state.runtime[session.sessionId] ??= {})
-	if (runtime.running) return
-	const summary = await api.post(`/api/sessions/${encodeURIComponent(session.sessionId)}/open`, {
-		cwd: session.projectPath,
-	})
+	if (runtime.running) return null
+	const summary = await api.post(`/api/sessions/${encodeURIComponent(session.sessionId)}/open`, { cwd: session.projectPath })
 	runtime.running = true
-	runtime.busy = false
+	runtime.busy = Boolean(summary.busy)
 	app.chat.setConfigOptions(summary.configOptions ?? [])
 	if (summary.usage) app.chat.setUsage(summary.usage)
-	// Let replayed history land before new input is appended.
-	await new Promise((resolve) => setTimeout(resolve, 250))
-	app.chat.flushTurnDivider()
+	return summary
 }
 
 app.openSession = async (session) => {
+	const runtime = (state.runtime[session.sessionId] ??= {})
+	if (!session.readOnly && runtime.running && app.chat.currentSessionId === session.sessionId && app.chat.hasContent()) {
+		// Already showing this session: keep the mounted transcript and any live turn.
+		app.sessions.render()
+		app.updateStatusPill()
+		return
+	}
 	state.activeSessionId = session.sessionId
 	app.sessions.render()
 	app.chat.setSession(session)
 	app.panels.setRoot(session.projectPath)
 	renderCrumbs()
 	app.updateStatusPill()
-	if (session.readOnly) {
-		try {
-			await app.chat.loadTranscript(session)
-		} catch (error) {
-			app.chat.add({ kind: "notice", error: true, text: error.message })
-		}
-		return
-	}
 	try {
-		await app.ensureSessionOpen(session)
+		if (session.readOnly) {
+			await app.chat.loadTranscript(session)
+			return
+		}
+		const summary = await app.ensureSessionOpen(session)
+		// Sessions this page already has open return no summary, so restore the bar from the runtime cache.
+		app.chat.setConfigOptions(runtime.configOptions ?? [])
+		if (runtime.usage) app.chat.setUsage(runtime.usage)
+		app.chat.setBusy(Boolean(runtime.busy))
+		// A session that is already open in this page hydrates from disk below, like a resumed one.
+		if (summary?.openedWith === "load") {
+			// The agent replayed its history over the update stream; let it build the transcript.
+			await app.chat.waitForQuiet(350)
+			app.chat.flushTurnDivider()
+		} else {
+			// session/resume restores the context without replay, so the UI hydrates from disk.
+			// The same applies when reopening a session this page already has open.
+			await app.chat.loadTranscript(session)
+		}
 	} catch (error) {
 		app.chat.add({ kind: "notice", error: true, text: `Could not open the session: ${error.message}` })
+	} finally {
+		app.updateStatusPill()
 	}
-	app.updateStatusPill()
 }
 
 app.createSession = async (projectPath) => {
@@ -167,15 +249,7 @@ app.reopenActiveSession = () => {
 	app.openSession(session)
 }
 
-initChat(app)
-initPanels(app)
-initSessions(app)
-
-for (const name of ["sessions", "editor", "files"]) {
-	app.togglePane(name, state.panes[name])
-	$(`#toggle-${name}`).addEventListener("click", () => app.togglePane(name))
-}
-
+// ------------------------------------------------------------------ events
 let refreshTimer = null
 function scheduleRefresh() {
 	clearTimeout(refreshTimer)
@@ -222,10 +296,56 @@ function onEvent(event) {
 		case "sessions_changed":
 			scheduleRefresh()
 			break
+		case "extensions_changed":
+			if (!$("#ext-window").hidden) app.panels.loadExtensions()
+			break
 		default:
 			break
 	}
 }
+
+// ------------------------------------------------------------------ boot
+const hud = initHud()
+app.hud = hud
+setToastHook((node) => hud.toast(node))
+applyTheme(state.theme)
+
+initChat(app)
+initPanels(app)
+initSessions(app)
+
+setIcon($("#toggle-sessions"), "sidebar")
+setIcon($("#toggle-editor"), "code")
+setIcon($("#toggle-files"), "folder")
+for (const name of ["sessions", "editor", "files"]) {
+	app.togglePane(name, state.panes[name])
+	$(`#toggle-${name}`).addEventListener("click", () => app.togglePane(name))
+}
+setChatExpanded(state.chatExpanded)
+$("#toggle-chat-expand").addEventListener("click", () => setChatExpanded(!state.chatExpanded))
+$("#toggle-theme").addEventListener("click", () => applyTheme(state.theme === "hud" ? "zed" : "hud"))
+
+applyStoredWidths()
+initResizers()
+
+document.addEventListener("click", handleMarkdownClick)
+document.addEventListener("keydown", (event) => {
+	if (!(event.ctrlKey || event.metaKey)) return
+	const key = event.key.toLowerCase()
+	if (key === "b" && !event.shiftKey) {
+		event.preventDefault()
+		app.togglePane("sessions")
+	} else if (key === "j" && !event.shiftKey) {
+		event.preventDefault()
+		app.togglePane("editor")
+	} else if (key === "e" && event.shiftKey) {
+		event.preventDefault()
+		setChatExpanded(!state.chatExpanded)
+	} else if (key === "f" && event.shiftKey) {
+		event.preventDefault()
+		app.togglePane("files")
+	}
+})
 
 connectEvents(onEvent, (connected) => {
 	state.connected = connected

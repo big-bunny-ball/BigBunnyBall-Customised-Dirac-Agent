@@ -53,6 +53,7 @@ export class AgentManager extends EventEmitter {
 			currentModeId: session.currentModeId,
 			usage: session.usage,
 			pendingPermissions: [...session.pendingPermissions.keys()],
+			openedWith: session.openedWith ?? null,
 		}
 	}
 
@@ -76,7 +77,7 @@ export class AgentManager extends EventEmitter {
 		return conn
 	}
 
-	#register(sessionId, cwd, conn, response) {
+	#register(sessionId, cwd, conn, response, openedWith = "new") {
 		const session = {
 			sessionId,
 			cwd,
@@ -89,6 +90,7 @@ export class AgentManager extends EventEmitter {
 			title: null,
 			pendingPermissions: new Map(),
 			createdAt: Date.now(),
+			openedWith,
 		}
 		this.#sessions.set(sessionId, session)
 		this.#emitStatus(session)
@@ -100,23 +102,48 @@ export class AgentManager extends EventEmitter {
 		const conn = await this.#spawn(cwd)
 		try {
 			const response = await conn.request("session/new", { cwd, mcpServers: [] }, { timeoutMs: 180000 })
-			return this.#register(response.sessionId, cwd, conn, response)
+			return this.#register(response.sessionId, cwd, conn, response, "new")
 		} catch (error) {
 			conn.kill()
 			throw error
 		}
 	}
 
-	async openSession(sessionId, cwd) {
+	/**
+	 * Attach an agent to an existing session. `session/resume` restores the persisted task
+	 * context without streaming the whole history back, which is what makes opening a long
+	 * session fast; the UI hydrates from the transcript on disk instead. Agents that do not
+	 * implement resume fall back to a replaying `session/load`.
+	 */
+	async openSession(sessionId, cwd, { replay = false } = {}) {
 		const existing = this.#sessions.get(sessionId)
-		if (existing?.conn) return existing
+		if (existing?.conn) {
+			existing.openedWith = "existing"
+			return existing
+		}
 		const conn = await this.#spawn(cwd)
+		const params = { sessionId, cwd, mcpServers: [] }
+		if (replay) {
+			try {
+				const response = await conn.request("session/load", params, { timeoutMs: 180000 })
+				return this.#register(sessionId, cwd, conn, response, "load")
+			} catch (error) {
+				conn.kill()
+				throw error
+			}
+		}
 		try {
-			const response = await conn.request("session/load", { sessionId, cwd, mcpServers: [] }, { timeoutMs: 180000 })
-			return this.#register(sessionId, cwd, conn, response)
+			const response = await conn.request("session/resume", params, { timeoutMs: 180000 })
+			return this.#register(sessionId, cwd, conn, response, "resume")
 		} catch (error) {
-			conn.kill()
-			throw error
+			this.log(`[manager] session/resume failed for ${sessionId} (${error?.message ?? error}); retrying with session/load`)
+			try {
+				const response = await conn.request("session/load", params, { timeoutMs: 180000 })
+				return this.#register(sessionId, cwd, conn, response, "load")
+			} catch (fallbackError) {
+				conn.kill()
+				throw fallbackError
+			}
 		}
 	}
 

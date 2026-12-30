@@ -41,8 +41,8 @@ export function connectEvents(onEvent, onStatus) {
 		source.onmessage = (event) => {
 			try {
 				onEvent(JSON.parse(event.data))
-			} catch {
-				// ignore malformed frames
+			} catch (error) {
+				console.error("event handler failed", error)
 			}
 		}
 		source.onerror = () => {

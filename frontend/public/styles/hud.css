@@ -1,0 +1,156 @@
+/* HUD skin: cel/comic ink outlines, halftone fields, hazard stripes, frame furniture, motion.
+   Everything here is scoped to html[data-theme="hud"] so the calm Zed-like theme stays flat. */
+
+html[data-theme="hud"] {
+	/* surfaces are translucent so the shader backdrop reads as texture behind the panes */
+	--bg: rgba(7, 10, 17, 0.66);
+	--bg-1: rgba(12, 17, 27, 0.9);
+	--bg-2: rgba(17, 24, 39, 0.92);
+	--bg-3: rgba(24, 33, 51, 0.94);
+	--panel: rgba(15, 21, 34, 0.88);
+	--panel-2: rgba(20, 28, 44, 0.94);
+}
+
+html[data-theme="hud"] body {
+	caret-color: var(--accent);
+}
+
+/* halftone dot field on the chrome strips */
+html[data-theme="hud"] .topbar,
+html[data-theme="hud"] .pane-head,
+html[data-theme="hud"] .chat-head,
+html[data-theme="hud"] .ext-header,
+html[data-theme="hud"] .tool-head {
+	background-image: radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.055) 1px, transparent 1.6px);
+	background-size: 8px 8px;
+}
+
+/* hard-edged chrome: square scrollbars, square LEDs */
+html[data-theme="hud"] ::-webkit-scrollbar-thumb {
+	border-radius: 0;
+}
+html[data-theme="hud"] .status-pill::before {
+	border-radius: 0;
+}
+
+/* hazard stripe on the composer and the permission prompt */
+html[data-theme="hud"] .composer::before,
+html[data-theme="hud"] .msg.permission::before {
+	content: "";
+	position: absolute;
+	left: 0;
+	right: 0;
+	top: 0;
+	height: 3px;
+	background: repeating-linear-gradient(-45deg, var(--accent) 0 8px, transparent 8px 16px);
+	opacity: 0.6;
+	pointer-events: none;
+}
+html[data-theme="hud"] .composer {
+	overflow: hidden;
+}
+html[data-theme="hud"] .msg.permission {
+	position: relative;
+	overflow: hidden;
+}
+
+/* skewed section tabs */
+html[data-theme="hud"] .pane-head .pane-title,
+html[data-theme="hud"] .plan-head,
+html[data-theme="hud"] .ext-section-head {
+	color: var(--accent);
+}
+
+/* active session: accent outline plus a skewed marker, never a coloured edge stripe */
+html[data-theme="hud"] .session.active {
+	box-shadow: var(--shadow-x) var(--shadow-y) 0 var(--shadow);
+}
+
+/* ---------- frame furniture ---------- */
+html[data-theme="hud"] .hud-frame {
+	top: var(--topbar-h);
+}
+.hud-corner {
+	position: absolute;
+	width: 20px;
+	height: 20px;
+	border: 2px solid var(--accent);
+	opacity: 0.5;
+}
+.hud-corner.tl {
+	top: 8px;
+	left: 8px;
+	border-right: none;
+	border-bottom: none;
+}
+.hud-corner.tr {
+	top: 8px;
+	right: 8px;
+	border-left: none;
+	border-bottom: none;
+}
+.hud-corner.bl {
+	bottom: 8px;
+	left: 8px;
+	border-right: none;
+	border-top: none;
+}
+.hud-corner.br {
+	bottom: 8px;
+	right: 8px;
+	border-left: none;
+	border-top: none;
+}
+.hud-ticks {
+	position: absolute;
+	left: 50%;
+	width: 240px;
+	height: 8px;
+	transform: translateX(-50%);
+	background: repeating-linear-gradient(90deg, var(--line-strong) 0 1px, transparent 1px 12px);
+	opacity: 0.65;
+}
+.hud-ticks.top {
+	top: 8px;
+}
+.hud-ticks.bottom {
+	bottom: 8px;
+}
+
+/* ---------- motion ---------- */
+@keyframes msg-in {
+	from {
+		opacity: 0.6;
+		transform: translateY(5px);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+	}
+}
+@keyframes pop-in {
+	from {
+		opacity: 0.7;
+		transform: translateY(8px) scale(0.985);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+	}
+}
+html[data-theme="hud"] .msg {
+	animation: msg-in 0.16s var(--ease-out) both;
+}
+html[data-theme="hud"] .ext-frame,
+html[data-theme="hud"] .modal,
+html[data-theme="hud"] .popover,
+html[data-theme="hud"] .context-menu {
+	animation: pop-in 0.18s var(--ease-out) both;
+}
+
+/* buttons read as physical keys in the HUD world */
+html[data-theme="hud"] .btn:active,
+html[data-theme="hud"] .foot-btn:active,
+html[data-theme="hud"] .chip:active {
+	transform: translate(calc(var(--shadow-x) * 0.5), calc(var(--shadow-y) * 0.5));
+}
