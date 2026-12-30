@@ -38,7 +38,6 @@
 	overflow-y: auto;
 	overflow-x: hidden;
 	padding: 20px 20px 28px;
-	scroll-behavior: smooth;
 }
 
 .messages > * {
@@ -517,7 +516,7 @@ details[open] > summary .tool-more {
 }
 
 .diff-row.add .tx {
-	color: #9af5c8;
+	color: var(--diff-add-fg);
 }
 
 .diff-row.del {
@@ -525,7 +524,7 @@ details[open] > summary .tool-more {
 }
 
 .diff-row.del .tx {
-	color: #ffb3aa;
+	color: var(--diff-del-fg);
 }
 
 .diff-row .mk {
@@ -797,7 +796,7 @@ html[data-theme="zed"] .messages {
 }
 
 .hl-list {
-	background: rgba(217, 255, 58, 0.16);
+	background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
 .hl-strong {
@@ -833,17 +832,14 @@ html[data-theme="zed"] .messages {
 	min-width: 0;
 }
 
-.composer.expanded {
-	position: fixed;
-	left: 0;
-	right: 0;
-	bottom: 0;
-	z-index: var(--z-window);
-	margin: 0;
+.composer-right {
+	margin-left: auto;
 }
 
+/* Expanded: the prompt grows upwards inside the chat column and the transcript shrinks. */
 .composer.expanded #prompt {
 	max-height: 60vh;
+	min-height: 38vh;
 }
 
 /* ------------------------------------------------------------------ code blocks */
@@ -917,4 +913,213 @@ html[data-theme="zed"] .messages {
 .code-block.term .code-head,
 .code-block.diff .diff-head {
 	border-bottom: 1px solid var(--line);
+}
+
+/* ------------------------------------------------------------------ queued messages */
+.queue {
+	border-top: var(--outline) solid var(--edge);
+	background: var(--ink-2);
+	font-family: var(--font-mono);
+	font-size: var(--fs-xs);
+}
+
+.queue-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 4px 10px;
+	color: var(--muted);
+}
+
+.queue-toggle,
+.queue-clear {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 2px 4px;
+	background: none;
+	border: none;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+
+.queue-toggle:hover,
+.queue-clear:hover {
+	color: var(--text);
+}
+
+.queue-list {
+	display: flex;
+	flex-direction: column;
+	border-top: 1px solid var(--line);
+}
+
+.queue-item {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 5px 10px;
+	border-bottom: 1px solid var(--line);
+	color: var(--text);
+}
+
+.queue-item:last-child {
+	border-bottom: none;
+}
+
+.queue-item:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: -2px;
+}
+
+.queue-dot {
+	width: 6px;
+	height: 6px;
+	flex: none;
+	border-radius: 50%;
+	background: var(--accent);
+}
+
+.queue-text {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-family: var(--font-ui);
+	font-size: var(--fs-sm);
+}
+
+.queue-actions {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	flex: none;
+}
+
+.queue-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	background: none;
+	border: none;
+	color: var(--muted);
+	cursor: pointer;
+}
+
+.queue-btn:hover {
+	color: var(--text);
+}
+
+.queue-send {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 2px 8px;
+	background: var(--ink-3);
+	color: var(--text-dim);
+	border: var(--outline) solid var(--edge);
+	font-family: var(--font-mono);
+	font-size: var(--fs-2xs);
+	cursor: pointer;
+}
+
+.queue-send:hover {
+	background: var(--accent);
+	color: var(--accent-ink);
+}
+
+.queue-send kbd {
+	padding: 0 4px;
+	border: 1px solid var(--line);
+	border-radius: 3px;
+	color: var(--muted);
+	font-family: inherit;
+	font-size: 0.9em;
+}
+
+/* ------------------------------------------------------------------ jump to latest */
+.jump-btn {
+	grid-row: 2;
+	grid-column: 1;
+	justify-self: end;
+	align-self: end;
+	z-index: 3;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 30px;
+	height: 30px;
+	margin: 0 18px 14px 0;
+	background: var(--ink-3);
+	color: var(--text-dim);
+	border: var(--outline) solid var(--edge);
+	box-shadow: var(--shadow-sm);
+	cursor: pointer;
+}
+
+.jump-btn[hidden] {
+	display: none;
+}
+
+.jump-btn:hover {
+	background: var(--accent);
+	color: var(--accent-ink);
+}
+
+/* ------------------------------------------------------------------ review fixes */
+.tool-row-body.collapsed {
+	max-height: 320px;
+	overflow: hidden;
+}
+
+.msg.permission .title {
+	font-family: var(--font-display);
+	font-weight: 800;
+	font-size: var(--fs-sm);
+	letter-spacing: var(--label-tracking);
+	text-transform: var(--label-transform);
+}
+
+.msg.permission .permission-detail {
+	margin-top: 8px;
+	border: var(--outline) solid var(--edge);
+	background: var(--code-bg);
+}
+
+.msg.permission.resolved {
+	opacity: 0.62;
+	box-shadow: none;
+}
+
+.msg.tool-row[data-status="in_progress"] .tool-ico,
+.msg.tool-row[data-status="pending"] .tool-ico {
+	animation: tool-blink 0.9s steps(2, jump-none) infinite;
+}
+
+@keyframes tool-blink {
+	50% {
+		opacity: 0.35;
+	}
+}
+
+/* The chat font setting scales the whole transcript, not only the replies. */
+.tool-row-body,
+.run-body,
+.kv,
+.tool-note,
+.code-block.diff,
+.code-block.term {
+	font-size: calc(var(--chat-font-size, 16px) * 0.8);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.msg.tool-row[data-status="in_progress"] .tool-ico,
+	.msg.tool-row[data-status="pending"] .tool-ico {
+		animation: none;
+	}
 }

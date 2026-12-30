@@ -50,6 +50,8 @@ export function initChat(app) {
 	const ctxMeter = $("#ctx-meter")
 	const ctxFill = $("#ctx-fill")
 	const ctxLabel = $("#ctx-label")
+	const queueEl = $("#queue")
+	const jumpBtn = $("#jump-bottom")
 	const mention = initMention({ app, textarea, popover: $("#mention-popover") })
 
 	const items = []
@@ -58,6 +60,11 @@ export function initChat(app) {
 	const reveal = createRevealQueue()
 	let nextId = 1
 	let renderStart = 0
+	let busy = false
+	let flushing = false
+	let queueCollapsed = false
+	let turnDecision = null
+	const queues = new Map()
 	let planItem = null
 	let lastUpdateAt = 0
 	let scrollFrame = 0
@@ -68,6 +75,7 @@ export function initChat(app) {
 	setIcon(attachBtn, "paperclip")
 	setIcon(optionsBtn, "sliders")
 	setIcon(expandBtn, "expand")
+	setIcon(jumpBtn, "chevronDown")
 	expandBtn.addEventListener("click", () => {
 		const expanded = form.classList.toggle("expanded")
 		setIcon(expandBtn, expanded ? "collapse" : "expand")
@@ -85,6 +93,22 @@ export function initChat(app) {
 			const nearBottom = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 160
 			if (forceScroll || nearBottom) messagesEl.scrollTop = messagesEl.scrollHeight
 			forceScroll = false
+			if (jumpBtn) {
+				const distance = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight
+				jumpBtn.hidden = distance < 200
+			}
+		})
+	}
+
+	// ------------------------------------------------------------ jump to latest
+	if (jumpBtn) {
+		messagesEl.addEventListener("scroll", () => {
+			const distance = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight
+			jumpBtn.hidden = distance < 200
+		})
+		jumpBtn.addEventListener("click", () => {
+			messagesEl.scrollTo({ top: messagesEl.scrollHeight, behavior: "smooth" })
+			jumpBtn.hidden = true
 		})
 	}
 
@@ -144,7 +168,7 @@ export function initChat(app) {
 				if (isRun) {
 					const state = status === "completed" ? "Executed:" : status === "failed" ? "Failed:" : "Running:"
 					details.append(
-						el("summary", {}, el("span", { class: "run-label" }, "Run Command"), el("div", { class: "run-line" }, el("span", { class: "run-state" }, `${state} `), el("span", {}, info.text))),
+						el("summary", {}, el("span", { class: "run-label" }, "Run Command"), el("div", { class: "run-line" }, el("span", { class: `run-state ${status === "failed" ? "failed" : status === "completed" ? "" : "running"}` }, `${state} `), el("span", {}, info.text))),
 						body,
 					)
 				} else {
@@ -185,11 +209,58 @@ export function initChat(app) {
 							),
 						)
 					}
+					const allowOption = item.options.find((option) => String(option.kind ?? "").startsWith("allow"))
+					const rejectOption = item.options.find((option) => String(option.kind ?? "").startsWith("reject"))
+					if (allowOption) {
+						actions.append(
+							el(
+								"button",
+								{
+									class: "btn small",
+									title: "Approve every request for the rest of this turn",
+									onclick: () => {
+										turnDecision = "allow"
+										resolvePermission(item, allowOption.optionId)
+									},
+								},
+								"Allow all this turn",
+							),
+						)
+					}
+					if (rejectOption) {
+						actions.append(
+							el(
+								"button",
+								{
+									class: "btn small danger",
+									title: "Reject every request for the rest of this turn",
+									onclick: () => {
+										turnDecision = "reject"
+										resolvePermission(item, rejectOption.optionId)
+									},
+								},
+								"Reject all this turn",
+							),
+						)
+					}
 				}
+				const detail = item.toolCall
+					? el(
+							"div",
+							{ class: "permission-detail" },
+							buildToolBody({
+								name: item.toolCall.name,
+								rawInput: item.toolCall.rawInput,
+								content: item.toolCall.content,
+								status: "pending",
+							}),
+						)
+					: null
 				return el(
 					"div",
 					{ class: `msg permission ${item.resolved ? "resolved" : ""}` },
-					el("div", { class: "prompt" }, item.resolved ? `${item.title} — ${item.outcome}` : item.title),
+					el("div", { class: "title" }, item.resolved ? `${item.title} — ${item.outcome}` : item.title),
+					detail,
 					actions,
 				)
 			}
@@ -530,9 +601,233 @@ export function initChat(app) {
 		ctxMeter.title = size > 0 ? `Context: ${formatTokens(used)} of ${formatTokens(size)}` : "Context usage"
 	}
 
-	function setBusy(busy) {
-		sendBtn.disabled = busy
+	function setBusy(value, { flush = true } = {}) {
+		const was = busy
+		busy = Boolean(value)
 		stopBtn.hidden = !busy
+		sendBtn.disabled = textarea.disabled
+		sendBtn.title = busy ? "Queue this message (the agent is busy)" : "Send"
+		if (was && !busy && flush) flushQueue()
+	}
+
+	// ------------------------------------------------------------ queued messages
+	function queueKey(sessionId) {
+		return `dirac.queue.${sessionId}`
+	}
+
+	function loadQueue(sessionId) {
+		if (!sessionId) return []
+		if (queues.has(sessionId)) return queues.get(sessionId)
+		let list = []
+		try {
+			const stored = JSON.parse(localStorage.getItem(queueKey(sessionId)) ?? "[]")
+			if (Array.isArray(stored)) list = stored.filter((entry) => entry && typeof entry.text === "string")
+		} catch {
+			list = []
+		}
+		queues.set(sessionId, list)
+		return list
+	}
+
+	function saveQueue(sessionId) {
+		if (!sessionId) return
+		try {
+			localStorage.setItem(queueKey(sessionId), JSON.stringify(loadQueue(sessionId)))
+		} catch {
+			// storage is optional
+		}
+	}
+
+	function activeQueue() {
+		return loadQueue(app.state.activeSessionId)
+	}
+
+	function renderQueue() {
+		if (!queueEl) return
+		const list = activeQueue()
+		queueEl.hidden = list.length === 0
+		if (!list.length) {
+			queueEl.replaceChildren()
+			return
+		}
+		const head = el(
+			"div",
+			{ class: "queue-head" },
+			el(
+				"button",
+				{
+					type: "button",
+					class: "queue-toggle",
+					"aria-expanded": String(!queueCollapsed),
+					onclick: () => {
+						queueCollapsed = !queueCollapsed
+						renderQueue()
+					},
+				},
+				icon(queueCollapsed ? "chevronRight" : "chevronDown"),
+				el("span", {}, `${list.length} Queued Message${list.length === 1 ? "" : "s"}`),
+			),
+			el("button", { type: "button", class: "queue-clear", onclick: () => clearQueue() }, "Clear All"),
+		)
+		const rows = queueCollapsed
+			? []
+			: list.map((entry) =>
+					el(
+						"div",
+						{
+							class: "queue-item",
+							tabindex: "0",
+							dataset: { id: entry.id },
+							onkeydown: (event) => {
+								if (event.key !== "Enter" || event.target !== event.currentTarget) return
+								event.preventDefault()
+								sendNow(entry.id)
+							},
+						},
+						el("span", { class: "queue-dot" }),
+						el("span", { class: "queue-text", title: entry.text }, entry.text),
+						el(
+							"span",
+							{ class: "queue-actions" },
+							el(
+								"button",
+								{
+									type: "button",
+									class: "queue-btn",
+									title: "Delete",
+									"aria-label": "Delete queued message",
+									onclick: (event) => {
+										event.stopPropagation()
+										removeQueued(entry.id)
+									},
+								},
+								icon("trash"),
+							),
+							el(
+								"button",
+								{
+									type: "button",
+									class: "queue-btn",
+									title: "Edit",
+									"aria-label": "Edit queued message",
+									onclick: (event) => {
+										event.stopPropagation()
+										editQueued(entry.id)
+									},
+								},
+								icon("edit"),
+							),
+							el(
+								"button",
+								{
+									type: "button",
+									class: "queue-send",
+									title: "Send now",
+									onclick: (event) => {
+										event.stopPropagation()
+										sendNow(entry.id)
+									},
+								},
+								"Send Now",
+								el("kbd", {}, "Enter"),
+							),
+						),
+					),
+				)
+		queueEl.replaceChildren(head, ...(rows.length ? [el("div", { class: "queue-list" }, ...rows)] : []))
+	}
+
+	function enqueue(text) {
+		const sessionId = app.state.activeSessionId
+		if (!sessionId) return
+		loadQueue(sessionId).push({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, text })
+		saveQueue(sessionId)
+		renderQueue()
+	}
+
+	function removeQueued(id) {
+		const sessionId = app.state.activeSessionId
+		const list = loadQueue(sessionId)
+		const index = list.findIndex((entry) => entry.id === id)
+		if (index === -1) return
+		list.splice(index, 1)
+		saveQueue(sessionId)
+		renderQueue()
+	}
+
+	function clearQueue() {
+		const sessionId = app.state.activeSessionId
+		loadQueue(sessionId).length = 0
+		saveQueue(sessionId)
+		renderQueue()
+	}
+
+	function editQueued(id) {
+		const entry = activeQueue().find((item) => item.id === id)
+		if (!entry) return
+		removeQueued(id)
+		textarea.value = textarea.value.trim() ? `${textarea.value}\n${entry.text}` : entry.text
+		textarea.focus()
+		textarea.setSelectionRange(textarea.value.length, textarea.value.length)
+		autoGrow()
+		syncHighlight()
+	}
+
+	async function deliver(text) {
+		const sessionId = app.state.activeSessionId
+		const session = app.state.sessions.find((entry) => entry.sessionId === sessionId)
+		if (!session || session.readOnly) throw new Error("This session is read-only.")
+		await app.ensureSessionOpen(session)
+		busy = true
+		try {
+			await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/prompt`, { text })
+		} catch (error) {
+			// A rejection because the agent is still working leaves the turn running.
+			busy = /already running a turn/i.test(error.message)
+			throw error
+		}
+		// Only now is the turn really running, so a rejected prompt leaves no phantom bubble.
+		appendUser(text)
+		const rect = sendBtn.getBoundingClientRect()
+		app.hud?.burst(rect.left + rect.width / 2, rect.top + rect.height / 2)
+		app.hud?.press(sendBtn)
+	}
+
+	async function sendNow(id) {
+		const list = activeQueue()
+		const index = list.findIndex((entry) => entry.id === id)
+		if (index === -1) return
+		const [entry] = list.splice(index, 1)
+		saveQueue(app.state.activeSessionId)
+		renderQueue()
+		try {
+			await deliver(entry.text)
+		} catch (error) {
+			list.splice(index, 0, entry)
+			saveQueue(app.state.activeSessionId)
+			renderQueue()
+			const busy = /already running a turn/i.test(error.message)
+			toast(busy ? "The agent is still working, so the message stays queued." : error.message, "error")
+		}
+	}
+
+	async function flushQueue() {
+		const list = activeQueue()
+		if (!list.length || busy || flushing) return
+		flushing = true
+		const [entry] = list.splice(0, 1)
+		saveQueue(app.state.activeSessionId)
+		renderQueue()
+		try {
+			await deliver(entry.text)
+		} catch (error) {
+			list.unshift(entry)
+			saveQueue(app.state.activeSessionId)
+			renderQueue()
+			toast(error.message, "error")
+		} finally {
+			flushing = false
+		}
 	}
 
 	// ------------------------------------------------------------ head + session
@@ -571,7 +866,9 @@ export function initChat(app) {
 		ctxFill.style.strokeDashoffset = String(RING)
 		ctxLabel.textContent = "0%"
 		ctxMeter.dataset.level = "low"
-		setBusy(false)
+		setBusy(Boolean(app.state.runtime?.[session?.sessionId]?.busy), { flush: false })
+		turnDecision = null
+		renderQueue()
 		autoGrow()
 		const stageTitle = $("#stage .stage-title")
 		const stageSub = $("#stage .stage-sub")
@@ -591,6 +888,7 @@ export function initChat(app) {
 	async function loadTranscript(session) {
 		const source = session.source === "zed" ? "zed" : "frontend"
 		const { messages } = await api.get(`/api/sessions/${encodeURIComponent(session.sessionId)}/transcript?source=${source}`)
+		if (app.state.activeSessionId !== session.sessionId) return
 		clear()
 		buildFromTranscript(messages)
 		deferMount = false
@@ -657,14 +955,19 @@ export function initChat(app) {
 	function handlePermissionRequest(event) {
 		if (event.sessionId !== app.state.activeSessionId) return
 		const toolCall = event.toolCall ?? {}
-		add({
+		const item = {
 			kind: "permission",
 			requestId: event.requestId,
 			title: `Allow ${toolCall.title || toolCall.name || "tool"}?`,
 			options: event.options ?? [],
 			resolved: false,
-		})
+			toolCall,
+		}
+		add(item)
 		app.hud?.pulse()
+		if (!turnDecision) return
+		const wanted = item.options.find((option) => String(option.kind ?? "").startsWith(turnDecision))
+		if (wanted) resolvePermission(item, wanted.optionId)
 	}
 
 	function handlePermissionResolved(event) {
@@ -678,6 +981,7 @@ export function initChat(app) {
 
 	function handlePromptDone(event) {
 		if (event.sessionId !== app.state.activeSessionId) return
+		turnDecision = null
 		reveal.flushAll()
 		for (const item of items) {
 			if (item.kind !== "thinking" || !item.open || item.userToggled) continue
@@ -695,6 +999,7 @@ export function initChat(app) {
 
 	function handlePromptError(event) {
 		if (event.sessionId !== app.state.activeSessionId) return
+		turnDecision = null
 		reveal.flushAll()
 		add({ kind: "notice", error: true, text: `Turn failed: ${event.error}` })
 	}
@@ -702,6 +1007,10 @@ export function initChat(app) {
 	function handleAgentExit(event) {
 		if (event.sessionId !== app.state.activeSessionId) return
 		reveal.flushAll()
+		if (event.reason === "restart") {
+			add({ kind: "notice", text: "Agent reloaded to apply the change." })
+			return
+		}
 		add({
 			kind: "notice",
 			text: "The agent process stopped.",
@@ -740,8 +1049,19 @@ export function initChat(app) {
 
 	function autoGrow() {
 		textarea.style.height = "auto"
+		// A squeezed or hidden prompt wraps its placeholder one character per line, which would
+		// otherwise pin the height at the maximum; leave it to CSS until there is room again.
+		if (textarea.clientWidth < 120) {
+			textarea.style.height = ""
+			return
+		}
 		const max = form.classList.contains("expanded") ? Math.round(window.innerHeight * 0.6) : 240
 		textarea.style.height = `${Math.min(max, textarea.scrollHeight)}px`
+	}
+
+	const chatPane = $("#pane-chat")
+	if (chatPane && typeof ResizeObserver !== "undefined") {
+		new ResizeObserver(() => autoGrow()).observe(chatPane)
 	}
 
 	function insertText(text) {
@@ -826,17 +1146,23 @@ export function initChat(app) {
 			toast("This session is read-only.", "error")
 			return
 		}
+		textarea.value = ""
+		syncHighlight()
+		autoGrow()
+		if (busy) {
+			enqueue(text)
+			return
+		}
 		try {
-			await app.ensureSessionOpen(session)
-			appendUser(text)
-			textarea.value = ""
+			await deliver(text)
+		} catch (error) {
+			if (/already running a turn/i.test(error.message)) {
+				enqueue(text)
+				return
+			}
+			textarea.value = text
 			syncHighlight()
 			autoGrow()
-			const rect = sendBtn.getBoundingClientRect()
-			app.hud?.burst(rect.left + rect.width / 2, rect.top + rect.height / 2)
-			app.hud?.press(sendBtn)
-			await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/prompt`, { text })
-		} catch (error) {
 			toast(error.message, "error")
 		}
 	}
@@ -858,6 +1184,11 @@ export function initChat(app) {
 	})
 	textarea.addEventListener("keydown", (event) => {
 		if (mention.isOpen()) return
+		if (event.key === "Escape" && form.classList.contains("expanded")) {
+			event.preventDefault()
+			expandBtn.click()
+			return
+		}
 		if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
 			event.preventDefault()
 			send()

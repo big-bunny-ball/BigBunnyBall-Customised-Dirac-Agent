@@ -163,6 +163,47 @@ function scanRulesDirectory(directory, source, originRoot, { recursive = false }
 	return rules.sort((a, b) => b.modifiedAt - a.modifiedAt)
 }
 
+const DEFAULT_CONTEXT_WINDOW = 960_000
+const DEFAULT_CONDENSE_AT = 850_000
+const MAX_CONTEXT_TOKENS = 10_000_000
+
+function positiveInteger(value, label) {
+	const number = Number(value)
+	if (!Number.isSafeInteger(number) || number <= 0) throw new Error(`${label} must be a whole number above zero`)
+	return number
+}
+
+/** The context window the agent believes it has, and the token count at which it condenses. */
+export function readContextSettings(diracDir) {
+	const state = readGlobalState(diracDir)
+	const modelInfo = state.actModeOpenAiModelInfo ?? {}
+	const limits = state.autoCondenseContextLimits ?? {}
+	const contextWindow = Number(modelInfo.contextWindow)
+	const condenseAt = Number(limits.openai)
+	return {
+		contextWindow: Number.isSafeInteger(contextWindow) && contextWindow > 0 ? contextWindow : DEFAULT_CONTEXT_WINDOW,
+		condenseAt: Number.isSafeInteger(condenseAt) && condenseAt > 0 ? condenseAt : DEFAULT_CONDENSE_AT,
+		defaults: { contextWindow: DEFAULT_CONTEXT_WINDOW, condenseAt: DEFAULT_CONDENSE_AT },
+	}
+}
+
+/** Write both values into the isolated global state; the agent reads them at startup. */
+export function applyContextSettings(diracDir, { contextWindow, condenseAt }) {
+	const window = positiveInteger(contextWindow, "Max context window")
+	const condense = positiveInteger(condenseAt, "Condense at")
+	if (window > MAX_CONTEXT_TOKENS) throw new Error(`Max context window must be at most ${MAX_CONTEXT_TOKENS.toLocaleString("en-US")} tokens`)
+	if (condense > window) throw new Error("Condense at must not exceed the max context window")
+
+	const state = readGlobalState(diracDir)
+	state.actModeOpenAiModelInfo = { ...(state.actModeOpenAiModelInfo ?? {}), contextWindow: window }
+	if (state.planModeOpenAiModelInfo) {
+		state.planModeOpenAiModelInfo = { ...state.planModeOpenAiModelInfo, contextWindow: window }
+	}
+	state.autoCondenseContextLimits = { ...(state.autoCondenseContextLimits ?? {}), openai: condense }
+	writeGlobalState(diracDir, state)
+	return readContextSettings(diracDir)
+}
+
 export function collectExtensions({ diracDir, projects = [] }) {
 	const state = readGlobalState(diracDir)
 	const skillToggles = state.globalSkillsToggles ?? {}

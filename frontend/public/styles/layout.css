@@ -420,14 +420,34 @@
 
 /* ------------------------------------------------------------------ responsive */
 @media (max-width: 1240px) {
-	.pane-editor,
+	/* Below this width the editor would starve the chat, so it opens as an overlay instead
+	   of disappearing: opening a file still shows it, and the toggle still works. */
+	.pane-editor {
+		position: fixed;
+		top: var(--topbar-h);
+		right: 0;
+		bottom: 0;
+		width: min(620px, 92vw);
+		z-index: var(--z-window);
+		box-shadow: var(--shadow-hot);
+	}
+
 	.resizer[data-resize="editor"] {
 		display: none;
 	}
 }
 
 @media (max-width: 960px) {
-	.pane-files,
+	.pane-files {
+		position: fixed;
+		top: var(--topbar-h);
+		right: 0;
+		bottom: 0;
+		width: min(340px, 90vw);
+		z-index: var(--z-window);
+		box-shadow: var(--shadow-hot);
+	}
+
 	.resizer[data-resize="files"] {
 		display: none;
 	}
@@ -471,14 +491,4 @@
 	}
 }
 
-@media (max-width: 1240px) {
-	#toggle-editor {
-		display: none;
-	}
-}
-
-@media (max-width: 960px) {
-	#toggle-files {
-		display: none;
-	}
-}
+/* The pane toggles stay available at every width; the panes themselves become overlays. */

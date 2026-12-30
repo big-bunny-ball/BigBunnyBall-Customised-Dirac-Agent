@@ -91,8 +91,10 @@ export function initPanels(app) {
 		rowsByPath.clear()
 		try {
 			await listInto(path, treeEl, 0)
+			if (rootPath !== path) return
+			markActive(app.state.activeFile)
 		} catch (error) {
-			treeEl.append(el("div", { class: "tree-error" }, error.message))
+			if (rootPath === path) treeEl.append(el("div", { class: "tree-error" }, error.message))
 		}
 	}
 
@@ -116,7 +118,6 @@ export function initPanels(app) {
 			const file = await api.get(`/api/fs/read?path=${encodeURIComponent(path)}`)
 			app.state.openFiles.push(file)
 			app.state.activeFile = path
-			if (!app.state.panes.editor) app.togglePane("editor", true)
 			renderEditor()
 		} catch (error) {
 			toast(error.message, "error")
@@ -320,7 +321,7 @@ export function initPanels(app) {
 	function renderExtensions() {
 		if (!extData) return
 		const query = extQuery.trim().toLowerCase()
-		const match = (item) => !query || `${item.name} ${item.origin ?? ""} ${item.preview ?? ""}`.toLowerCase().includes(query)
+		const match = (item) => !query || `${item.name} ${item.origin ?? ""} ${item.preview ?? ""} ${item.description ?? ""}`.toLowerCase().includes(query)
 		const sections = []
 		if (extFilter === "all" || extFilter === "skills") {
 			sections.push(section("Skills", "star", extData.skills.filter(match).map((item) => extRow("skill", item))))

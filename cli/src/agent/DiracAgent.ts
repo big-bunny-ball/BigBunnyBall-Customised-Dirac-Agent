@@ -192,6 +192,27 @@ type ForkSnapshot = {
  *
  * For stdio-based ACP communication, use the AcpAgent wrapper class.
  */
+
+/**
+ * The persisted journal is only a complete record when it holds a user_message_chunk for every
+ * user message in ui_messages. Journals written before prompts were recorded are missing them,
+ * and replaying those would drop the user's prompts from the loaded transcript.
+ */
+export function journalCoversUserMessages(
+	uiMessages: DiracMessage[],
+	persistedUpdates: ReturnType<typeof getSessionUpdates>,
+): boolean {
+	if (persistedUpdates.length === 0) return false
+	const userMessages = uiMessages.filter(
+		(message) =>
+			message.content.type === DiracMessageType.MARKDOWN && message.content.role === "user" && message.content.content,
+	).length
+	const journalUserChunks = persistedUpdates.filter(
+		(entry) => entry.kind === "session_update" && entry.update.sessionUpdate === "user_message_chunk",
+	).length
+	return journalUserChunks >= userMessages
+}
+
 export class DiracAgent implements acp.Agent {
 	async shutdown() {
 		try {
@@ -1794,6 +1815,22 @@ export class DiracAgent implements acp.Agent {
 			sessionId: params.sessionId,
 			promptLength: params.prompt.length,
 		})
+
+		// Record the prompt's text blocks in the journal without emitting them. The client already
+		// shows the message it just sent, and a later replay needs the journal to hold every user
+		// message or the transcript comes back without the user's prompts.
+		try {
+			for (const block of params.prompt ?? []) {
+				if (block && block.type === "text" && typeof block.text === "string" && block.text) {
+					recordSessionUpdate(params.sessionId, {
+						sessionUpdate: "user_message_chunk",
+						content: { type: "text", text: block.text },
+					} as acp.SessionUpdate)
+				}
+			}
+		} catch (error) {
+			Logger.debug("[DiracAgent] prompt: could not record the user message in the journal:", error)
+		}
 		const previousPrompt = this.activePrompt
 		let releasePrompt!: () => void
 		this.activePrompt = new Promise<void>((resolve) => {
@@ -2329,7 +2366,7 @@ export class DiracAgent implements acp.Agent {
 
 		const bridge = this.bridgeForSession(sessionId)
 		const persistedUpdates = getSessionUpdates(sessionId)
-		if (persistedUpdates.length > 0) {
+		if (journalCoversUserMessages(uiMessages, persistedUpdates)) {
 			const accountingCardIds = new Set(uiMessages.flatMap((message) =>
 				message.content.type === DiracMessageType.CARD &&
 					(getTaskletUsage(message.content.card) || getSubagentUsage(message.content.card))
@@ -2363,6 +2400,11 @@ export class DiracAgent implements acp.Agent {
 			pendingToolCalls: new Map(),
 		}
 
+		// Rebuilding from ui_messages must not append to the journal: persisting here would add
+		// a second copy of every update on every load until the journal outgrew its cap.
+		const emitter = this.emitterForSession(sessionId)
+		const emitWithoutPersisting = (update: acp.SessionUpdate) => emitter.emit(update.sessionUpdate, update)
+
 		for (const message of uiMessages) {
 			try {
 				// User-facing input messages that translateMessage skips — emit as user_message_chunk
@@ -2371,19 +2413,20 @@ export class DiracAgent implements acp.Agent {
 					message.content.role === "user" &&
 					message.content.content
 				) {
-					await this.emitSessionUpdate(sessionId, {
+					emitWithoutPersisting({
 						sessionUpdate: "user_message_chunk",
 						content: { type: "text", text: message.content.content },
 					} as acp.SessionUpdate)
 					continue
 				}
 
-				await this.emitPlanFromMessage(sessionId, message)
+				const plan = this.planFromMessage(message)
+				if (plan) emitWithoutPersisting({ sessionUpdate: "plan", ...plan })
 				const result = translateMessage(message, replayState, {
 					clientCapabilities: this.clientCapabilities,
 				})
 				for (const update of result.updates) {
-					await this.emitSessionUpdate(sessionId, update)
+					emitWithoutPersisting(update)
 				}
 			} catch (error) {
 				Logger.debug("[DiracAgent] replayLoadedSessionHistory: error translating message:", error)

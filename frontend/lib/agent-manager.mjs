@@ -15,6 +15,7 @@ const CLIENT_CAPABILITIES = {
 export class AgentManager extends EventEmitter {
 	#sessions = new Map()
 	#nextPermissionId = 1
+	#restarting = new Set()
 
 	constructor({ log = () => {} } = {}) {
 		super()
@@ -227,9 +228,27 @@ export class AgentManager extends EventEmitter {
 	}
 
 	/** Restart processes that are not mid-turn so they pick up changed settings. */
+	/** Whether a prompt would be accepted right now, so the HTTP layer can answer 409 instead of dropping it. */
+	canPrompt(sessionId) {
+		const session = this.#sessions.get(sessionId)
+		if (!session?.conn) return { ok: false, reason: "This session is not open" }
+		if (session.busy) return { ok: false, reason: "This session is already running a turn" }
+		return { ok: true }
+	}
+
+	/** Restart one session's agent; the next open respawns it with the current settings. */
+	restart(sessionId) {
+		const session = this.#sessions.get(sessionId)
+		if (!session?.conn) return false
+		this.#restarting.add(session.conn)
+		session.conn.kill()
+		return true
+	}
+
 	restartIdle() {
 		for (const session of this.#sessions.values()) {
 			if (session.busy || !session.conn) continue
+			this.#restarting.add(session.conn)
 			session.conn.kill()
 		}
 	}
@@ -307,6 +326,7 @@ export class AgentManager extends EventEmitter {
 				sessionId: session.sessionId,
 				code: info?.code ?? null,
 				error: info?.error?.message ?? null,
+				reason: this.#restarting.delete(conn) ? "restart" : "exit",
 			})
 		}
 	}

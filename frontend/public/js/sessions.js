@@ -263,6 +263,8 @@ export function initSessions(app) {
 	}
 
 	function render() {
+		// A refresh must not rebuild the row under a rename input that is being typed into.
+		if (renamingId) return
 		listEl.replaceChildren()
 		const all = groups()
 		const visible = all.filter((group) => group.sessions.length || app.state.projects.some((project) => project.path === group.path))

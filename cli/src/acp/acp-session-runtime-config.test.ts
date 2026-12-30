@@ -1,7 +1,7 @@
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Settings } from "@shared/storage/state-keys"
 import {
 	copyTaskRuntimeSettings,
@@ -162,5 +162,27 @@ describe("ACP session runtime configuration", () => {
 
 		expect(getSessionRuntimeConfig(dataDir, "session-a")).toBeUndefined()
 		expect(getSessionRuntimeConfig(dataDir, "session-b")?.settings.mode).toBe("plan")
+	})
+})
+
+describe("ACP session runtime configuration writes", () => {
+	it("falls back to an in-place write when the rename is locked", () => {
+		const dataDir = temporaryDirectory()
+		const rename = vi.spyOn(fs, "renameSync").mockImplementation(() => {
+			throw Object.assign(new Error("EPERM: operation not permitted, rename"), { code: "EPERM" })
+		})
+		try {
+			expect(() => setSessionRuntimeConfig(dataDir, "session-locked", { settings: { mode: "act" } })).not.toThrow()
+			const stored = getSessionRuntimeConfig(dataDir, "session-locked")
+			expect(stored?.settings.mode).toBe("act")
+		} finally {
+			rename.mockRestore()
+		}
+	})
+
+	it("still writes atomically when nothing is locked", () => {
+		const dataDir = temporaryDirectory()
+		setSessionRuntimeConfig(dataDir, "session-free", { settings: { mode: "plan" } })
+		expect(getSessionRuntimeConfig(dataDir, "session-free")?.settings.mode).toBe("plan")
 	})
 })

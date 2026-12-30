@@ -14,13 +14,12 @@ export function initTooltips() {
 	}
 
 	function show(element) {
-		const text = element.dataset.tip || element.title
+		// A live title always wins, so a button whose title changes later never keeps a stale tip.
+		const text = element.title || element.dataset.tip
 		if (!text) return
-		if (element.title) {
-			element.dataset.tip = element.title
-			element.removeAttribute("title")
-		}
-		tip.textContent = element.dataset.tip
+		element.dataset.tip = text
+		element.removeAttribute("title")
+		tip.textContent = text
 		const rect = element.getBoundingClientRect()
 		const box = tip.getBoundingClientRect()
 		const x = Math.max(8, Math.min(window.innerWidth - box.width - 8, rect.left + rect.width / 2 - box.width / 2))

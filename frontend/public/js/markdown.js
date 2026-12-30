@@ -7,6 +7,16 @@ import { codeBlockHtml, handleCodeClick } from "./codeblock.js"
 const SAFE_URL = /^(https?:\/\/|mailto:|\/|\.\/|\.\.\/|#)/i
 const RENDER_INTERVAL_MS = 45
 
+// A short whitelist of structural tags that documents legitimately use. Everything else stays
+// escaped; the entities are assembled at runtime so no literal entity text lives in the source.
+const LT = "&" + "lt;"
+const GT = "&" + "gt;"
+const SAFE_TAG_PATTERN = new RegExp(`${LT}(\\/?)(details|summary|br|kbd|sub|sup)${GT}`, "g")
+
+function allowSafeTags(html) {
+	return html.replace(SAFE_TAG_PATTERN, (match, slash, tag) => `<${slash}${tag}>`)
+}
+
 function safeUrl(url) {
 	return SAFE_URL.test(url) ? url : null
 }
@@ -20,14 +30,14 @@ function inline(raw) {
 	})
 	out = out.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (match, alt, url) => {
 		const href = safeUrl(url)
-		return href ? `<img src="${href}" alt="${alt}" loading="lazy">` : match
+		return href ? `<img src="${href}" alt="${alt}" loading="lazy" referrerpolicy="no-referrer">` : match
 	})
 	out = out.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (match, label, url) => {
 		const href = safeUrl(url)
 		return href ? `<a href="${href}" target="_blank" rel="noreferrer noopener">${label}</a>` : match
 	})
 	out = out.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
-	out = out.replace(/__([^_\n]+)__/g, "<strong>$1</strong>")
+	out = out.replace(/(^|[\s(])__([^_\n]+)__(?=[\s).,;:!?]|$)/g, "$1<strong>$2</strong>")
 	out = out.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>")
 	out = out.replace(/~~([^~\n]+)~~/g, "<del>$1</del>")
 	out = out.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, (match, lead, url) => `${lead}<a href="${url}" target="_blank" rel="noreferrer noopener">${url}</a>`)
@@ -153,7 +163,8 @@ export function renderMarkdown(text, { streaming = false } = {}) {
 			!/^\s*>\s?/.test(lines[index]) &&
 			!/^\s*[-*+]\s+/.test(lines[index]) &&
 			!/^\s*\d+[.)]\s+/.test(lines[index]) &&
-			!/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(lines[index])
+			!/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(lines[index]) &&
+			!(lines[index].includes("|") && index + 1 < lines.length && isTableSeparator(lines[index + 1]))
 		) {
 			paragraph.push(inline(lines[index]))
 			index++
@@ -162,7 +173,7 @@ export function renderMarkdown(text, { streaming = false } = {}) {
 		else index++
 	}
 
-	return html.join("")
+	return allowSafeTags(html.join(""))
 }
 
 /** Delegated handler for the wrap and copy buttons inside rendered code blocks. */

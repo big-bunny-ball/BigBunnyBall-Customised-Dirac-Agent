@@ -98,12 +98,53 @@ function readPersistedRuntimeConfig(dataDir: string, sessionId: string): Persist
 	}
 }
 
+/**
+ * Save the record atomically, but never let a locked file break the session.
+ *
+ * On Windows the rename fails with EPERM while another process (for example an editor with the
+ * JSON open in a buffer) holds the target without delete sharing, and that failure used to
+ * surface as "An Error Happened" for the whole session. The rename is retried, then the same
+ * bytes are written in place, which does not need delete sharing.
+ */
 function writePersistedRuntimeConfig(dataDir: string, sessionId: string, config: PersistedSessionRuntimeConfigV1 | null): void {
 	const filePath = sessionRuntimeConfigPath(dataDir, sessionId)
 	fs.mkdirSync(path.dirname(filePath), { recursive: true })
+	const payload = JSON.stringify(config, null, 2)
 	const temporaryPath = `${filePath}.${process.pid}.tmp`
-	fs.writeFileSync(temporaryPath, JSON.stringify(config, null, 2))
-	fs.renameSync(temporaryPath, filePath)
+
+	let temporaryWritten = true
+	try {
+		fs.writeFileSync(temporaryPath, payload)
+	} catch {
+		temporaryWritten = false
+	}
+
+	let renamed = false
+	if (temporaryWritten) {
+		for (let attempt = 0; attempt < 3 && !renamed; attempt++) {
+			try {
+				fs.renameSync(temporaryPath, filePath)
+				renamed = true
+			} catch {
+				// The target is locked by another process; try again, then fall back.
+			}
+		}
+		if (!renamed) {
+			try {
+				fs.unlinkSync(temporaryPath)
+			} catch {
+				// best-effort cleanup
+			}
+		}
+	}
+
+	if (!renamed) {
+		try {
+			fs.writeFileSync(filePath, payload)
+		} catch {
+			// A record that cannot be written must not take the session down.
+		}
+	}
 }
 
 export function copyTaskRuntimeSettings(settings: Partial<Settings>): Partial<Settings> {

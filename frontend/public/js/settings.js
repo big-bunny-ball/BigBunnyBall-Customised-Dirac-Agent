@@ -1,5 +1,6 @@
-// Settings popover: appearance controls that persist in localStorage.
+// Settings popover: appearance controls plus the agent's context window and condense threshold.
 
+import { api } from "./api.js"
 import { $, el } from "./util.js"
 import { setIcon } from "./icons.js"
 
@@ -22,7 +23,7 @@ function storedFontSize() {
 	return Number.isFinite(value) && value >= FONT_MIN && value <= FONT_MAX ? value : FONT_DEFAULT
 }
 
-export function initSettings() {
+export function initSettings(app) {
 	const button = $("#settings-btn")
 	const popover = $("#settings-popover")
 	if (!button || !popover) return
@@ -60,6 +61,54 @@ export function initSettings() {
 		sync()
 	})
 
+	// ---------------------------------------------------------------- agent context
+	const contextInput = el("input", {
+		type: "number",
+		id: "context-window",
+		class: "opt-number",
+		min: "1000",
+		step: "1000",
+		inputmode: "numeric",
+	})
+	const condenseInput = el("input", {
+		type: "number",
+		id: "condense-at",
+		class: "opt-number",
+		min: "1000",
+		step: "1000",
+		inputmode: "numeric",
+	})
+	const status = el("div", { class: "opt-hint", role: "status" }, "The agent picks these up after a reload.")
+	const apply = el("button", { type: "button", class: "btn small" }, "Apply and reload agent")
+
+	api.get("/api/settings/context")
+		.then((settings) => {
+			contextInput.value = String(settings.contextWindow)
+			condenseInput.value = String(settings.condenseAt)
+		})
+		.catch((error) => {
+			status.textContent = error.message
+		})
+
+	apply.addEventListener("click", async () => {
+		apply.disabled = true
+		status.textContent = "Applying…"
+		try {
+			const settings = await api.post("/api/settings/context", {
+				contextWindow: Number(contextInput.value),
+				condenseAt: Number(condenseInput.value),
+				sessionId: app?.state?.activeSessionId ?? null,
+			})
+			contextInput.value = String(settings.contextWindow)
+			condenseInput.value = String(settings.condenseAt)
+			status.textContent = "Applied. The agent is reloading."
+		} catch (error) {
+			status.textContent = error.message
+		} finally {
+			apply.disabled = false
+		}
+	})
+
 	popover.replaceChildren(
 		el("div", { class: "popover-title" }, "Settings"),
 		el(
@@ -69,6 +118,13 @@ export function initSettings() {
 			el("label", { class: "opt-row", for: "chat-font-size" }, el("span", { class: "opt-label" }, "Chat font size"), value),
 			slider,
 			el("div", { class: "opt-row" }, el("span", { class: "opt-hint" }, `${FONT_MIN} to ${FONT_MAX} px`), reset),
+			el("div", { class: "opt-section" }, "Agent context"),
+			el("label", { class: "opt-row", for: "context-window" }, el("span", { class: "opt-label" }, "Max context window"), el("span", { class: "opt-hint" }, "tokens")),
+			contextInput,
+			el("label", { class: "opt-row", for: "condense-at" }, el("span", { class: "opt-label" }, "Condense at"), el("span", { class: "opt-hint" }, "tokens")),
+			condenseInput,
+			status,
+			el("div", { class: "opt-row" }, el("span", {}), apply),
 		),
 	)
 	popover.setAttribute("role", "dialog")

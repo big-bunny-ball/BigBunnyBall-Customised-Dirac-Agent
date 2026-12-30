@@ -686,5 +686,8 @@
         ],
         "all": true,
         "exclude-after-remap": true
+    },
+    "allowScripts": {
+        "grpc-tools@1.13.1": true
     }
 }

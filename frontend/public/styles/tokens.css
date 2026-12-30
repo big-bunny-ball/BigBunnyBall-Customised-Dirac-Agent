@@ -90,7 +90,7 @@
 	--text: #f4f0e4;
 	--text-dim: #c6cbe2;
 	--muted: #8f97bd;
-	--faint: #5f678f;
+	--faint: #7b84ad;
 
 	/* Signal colours */
 	--volt: #d9ff3a;
@@ -100,6 +100,8 @@
 	--warn: #ffb224;
 	--danger: #ff3d2e;
 	--info: #2fd6ff;
+	--diff-add-fg: #9af5c8;
+	--diff-del-fg: #ffb3aa;
 
 	/* Skin (swapped by html[data-skin]) */
 	--accent: var(--volt);
@@ -117,6 +119,7 @@
 	--code-bg: #05070f;
 	--code-fg: #f1eee2;
 	--scrim: rgba(4, 6, 14, 0.78);
+	color-scheme: dark;
 
 	/* Shape */
 	--outline: 2px;
@@ -156,7 +159,7 @@
 	/* Layout */
 	--topbar-h: 52px;
 	--w-sessions: 304px;
-	--w-editor: 34%;
+	--w-editor: clamp(300px, 26vw, 620px);
 	--w-files: 284px;
 	--z-base: 1;
 	--z-hud: 5;
@@ -194,14 +197,18 @@ html[data-theme="zed"] {
 	--text: #14172a;
 	--text-dim: #3a4058;
 	--muted: #6a7088;
-	--faint: #8c91a6;
+	--faint: #636a82;
 	--accent: #14172a;
 	--accent-ink: #f4f0e4;
 	--hot: var(--blaze);
+	--cool: #0b5f8a;
+	--diff-add-fg: #0b6b3f;
+	--diff-del-fg: #a3231a;
 	--paper: #14172a;
 	--paper-2: #2a2f47;
 	--paper-ink: #f4f0e4;
 	--code-bg: #f7f4ea;
 	--code-fg: #14172a;
 	--scrim: rgba(20, 23, 42, 0.55);
+	color-scheme: light;
 }

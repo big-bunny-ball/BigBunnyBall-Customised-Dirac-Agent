@@ -198,12 +198,14 @@ app.openSession = async (session) => {
 	app.panels.setRoot(session.projectPath)
 	renderCrumbs()
 	app.updateStatusPill()
+	const stale = () => state.activeSessionId !== session.sessionId
 	try {
 		if (session.readOnly) {
 			await app.chat.loadTranscript(session)
 			return
 		}
 		const summary = await app.ensureSessionOpen(session)
+		if (stale()) return
 		// Sessions this page already has open return no summary, so restore the bar from the runtime cache.
 		app.chat.setConfigOptions(runtime.configOptions ?? [])
 		if (runtime.usage) app.chat.setUsage(runtime.usage)
@@ -212,6 +214,7 @@ app.openSession = async (session) => {
 		if (summary?.openedWith === "load") {
 			// The agent replayed its history over the update stream; let it build the transcript.
 			await app.chat.waitForQuiet(350)
+			if (stale()) return
 			app.chat.flushTurnDivider()
 		} else {
 			// session/resume restores the context without replay, so the UI hydrates from disk.
@@ -284,6 +287,10 @@ function onEvent(event) {
 			runtime.busy = false
 			app.chat.handleAgentExit(event)
 			app.updateStatusPill()
+			// A deliberate reload (settings or extensions) brings the session straight back.
+			if (event.reason === "restart" && event.sessionId === state.activeSessionId) {
+				setTimeout(() => app.reopenActiveSession(), 300)
+			}
 			break
 		}
 		case "status": {
@@ -312,7 +319,7 @@ function onEvent(event) {
 const hud = initHud()
 app.hud = hud
 initTooltips()
-initSettings()
+initSettings(app)
 $("#brand-mark")?.replaceChildren(brandMark())
 setToastHook((node) => hud.toast(node))
 applyTheme(state.theme)

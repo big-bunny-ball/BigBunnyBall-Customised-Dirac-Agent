@@ -66,6 +66,7 @@
 				<section class="pane pane-chat" id="pane-chat">
 					<div class="chat-head" id="chat-head"></div>
 					<div class="messages" id="messages"></div>
+					<button class="jump-btn" id="jump-bottom" hidden title="Jump to the latest message" aria-label="Jump to the latest message"></button>
 					<div class="stage" id="stage">
 						<div class="stage-head">
 							<div class="stage-title">No session<br />selected</div>
@@ -82,6 +83,7 @@
 						</div>
 					</div>
 					<form class="composer" id="composer" autocomplete="off">
+						<div class="queue" id="queue" hidden></div>
 						<div class="composer-input">
 							<div class="prompt-highlight" id="prompt-highlight" aria-hidden="true"></div>
 							<textarea id="prompt" rows="3" placeholder="Ask Dirac…  (Enter to send, Shift+Enter for a new line)"></textarea>

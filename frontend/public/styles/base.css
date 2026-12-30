@@ -76,7 +76,11 @@ svg {
 	height: 18px;
 }
 
-.icon-btn.small .icon,
+.icon-btn.small .icon {
+	width: 14px;
+	height: 14px;
+}
+
 .chev,
 .chev .icon {
 	width: 12px;

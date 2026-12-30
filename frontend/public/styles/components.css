@@ -839,3 +839,36 @@
 	margin: 4px 8px 6px;
 	accent-color: var(--accent);
 }
+
+.ctx-meter[data-level="mid"] .ctx-fill {
+	stroke: var(--warn);
+}
+
+.ctx-meter[data-level="high"] .ctx-fill {
+	stroke: var(--danger);
+}
+
+.switch input:focus-visible + span {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+
+#settings-popover {
+	width: 300px;
+}
+
+.opt-number {
+	width: calc(100% - 16px);
+	margin: 2px 8px 6px;
+	padding: 4px 8px;
+	background: var(--ink);
+	color: var(--text);
+	border: var(--outline) solid var(--edge);
+	font-family: var(--font-mono);
+	font-size: var(--fs-xs);
+}
+
+.opt-number:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
+}

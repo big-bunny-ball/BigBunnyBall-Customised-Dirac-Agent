@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url"
 import { AgentManager } from "./lib/agent-manager.mjs"
 import { listSessions, readTranscript, transcriptToMarkdown } from "./lib/dirac-data.mjs"
 import { agentEnv, ISOLATED_DIRAC_DIR, LIVE_DIRAC_DIR, resolveCliPath, seedIsolatedDir } from "./lib/env.mjs"
-import { applyToggle, collectExtensions } from "./lib/extensions.mjs"
+import { applyContextSettings, applyToggle, collectExtensions, readContextSettings } from "./lib/extensions.mjs"
 import { browseDirectories, listDirectory, readFileText, searchFiles } from "./lib/fs-api.mjs"
 import { purgeSession } from "./lib/purge.mjs"
 import { addProject, readState, removeProject, removeSessionOverride, samePath, setSessionOverride } from "./lib/state.mjs"
@@ -159,6 +159,17 @@ async function handleApi(req, res, url) {
 	const method = req.method ?? "GET"
 	const segments = pathname.split("/").filter(Boolean) // ["api", ...]
 
+	// The server is local-only, but any page the user visits could still post to it. Reject
+	// cross-origin requests and non-JSON bodies before anything is acted on.
+	const origin = req.headers.origin
+	if (origin && origin !== `http://127.0.0.1:${PORT}` && origin !== `http://localhost:${PORT}`) {
+		return sendJson(res, 403, { error: "Cross-origin requests are not allowed" })
+	}
+	if (method === "POST") {
+		const type = String(req.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase()
+		if (type !== "application/json") return sendJson(res, 415, { error: "Requests must use content-type: application/json" })
+	}
+
 	if (method === "GET" && pathname === "/api/health") {
 		return sendJson(res, 200, {
 			ok: true,
@@ -187,6 +198,24 @@ async function handleApi(req, res, url) {
 		manager.restartIdle()
 		broadcast({ type: "extensions_changed" })
 		return sendJson(res, 200, extensions)
+	}
+
+	if (method === "GET" && pathname === "/api/settings/context") {
+		return sendJson(res, 200, readContextSettings(ISOLATED_DIRAC_DIR))
+	}
+	if (method === "POST" && pathname === "/api/settings/context") {
+		const body = await readBody(req)
+		let settings
+		try {
+			settings = applyContextSettings(ISOLATED_DIRAC_DIR, { contextWindow: body.contextWindow, condenseAt: body.condenseAt })
+		} catch (error) {
+			return sendJson(res, 400, { error: error?.message ?? String(error) })
+		}
+		// The agent only reads these at startup, so reload the session that asked and any idle ones.
+		if (body.sessionId) manager.restart(String(body.sessionId))
+		manager.restartIdle()
+		broadcast({ type: "sessions_changed" })
+		return sendJson(res, 200, settings)
 	}
 
 	if (method === "POST" && pathname === "/api/projects") {
@@ -224,6 +253,8 @@ async function handleApi(req, res, url) {
 		}
 		if (method === "POST" && action === "prompt") {
 			const body = await readBody(req)
+			const check = manager.canPrompt(sessionId)
+			if (!check.ok) return sendJson(res, 409, { error: check.reason })
 			manager.prompt(sessionId, body.text).catch((error) => log(`[prompt] ${sessionId}: ${error?.message ?? error}`))
 			return sendJson(res, 202, { accepted: true })
 		}

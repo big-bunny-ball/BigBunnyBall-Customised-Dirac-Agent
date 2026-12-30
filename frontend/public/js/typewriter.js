@@ -2,6 +2,7 @@
 // (a typewriter) that speeds up the further behind it falls. One rAF loop for every stream.
 
 export function createRevealQueue({ intervalMs = 45 } = {}) {
+	const reduced = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
 	const streams = new Map()
 	let frame = 0
 	let lastTime = 0
@@ -49,6 +50,10 @@ export function createRevealQueue({ intervalMs = 45 } = {}) {
 	return {
 		/** Set (or extend) the full text of a stream; it is revealed from where it left off. */
 		push(id, text, onUpdate) {
+			if (reduced) {
+				onUpdate(text, true)
+				return
+			}
 			const existing = streams.get(id)
 			if (existing) {
 				existing.text = text

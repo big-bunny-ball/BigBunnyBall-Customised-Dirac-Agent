@@ -180,7 +180,11 @@ export function initMention({ app, textarea, popover }) {
 			active = items.length ? (active - 1 + items.length) % items.length : 0
 			render()
 		} else if (event.key === "Enter" || event.key === "Tab") {
-			if (!items.length) return
+			if (!items.length) {
+				// Nothing to accept: close so Enter reaches the composer and sends the text.
+				close()
+				return
+			}
 			event.preventDefault()
 			event.stopPropagation()
 			swallowKey()
