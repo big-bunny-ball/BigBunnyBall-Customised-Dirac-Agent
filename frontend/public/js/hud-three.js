@@ -67,7 +67,7 @@ export function createBackdrop(canvas) {
 	} catch {
 		return null
 	}
-	renderer.setClearColor(0x080b16, 1)
+	renderer.setClearColor(0x101010, 1)
 
 	const uniforms = {
 		uTime: { value: 0 },
@@ -76,8 +76,8 @@ export function createBackdrop(canvas) {
 		uOrigin: { value: new THREE.Vector2(0.5, 0.5) },
 		uPulse: { value: 1 },
 		uEnergy: { value: 0 },
-		uInk: { value: new THREE.Color("#080b16") },
-		uPanel: { value: new THREE.Color("#0d1124") },
+		uInk: { value: new THREE.Color("#101010") },
+		uPanel: { value: new THREE.Color("#161616") },
 		uAccent: { value: new THREE.Color("#d9ff3a") },
 		uHot: { value: new THREE.Color("#ff3d2e") },
 	}
@@ -175,11 +175,11 @@ export function createBackdrop(canvas) {
 			schedule()
 		},
 		setColors() {
-			uniforms.uInk.value.set(readVar("--ink", "#080b16"))
-			uniforms.uPanel.value.set(readVar("--ink-2", "#0d1124"))
+			uniforms.uInk.value.set(readVar("--ink", "#101010"))
+			uniforms.uPanel.value.set(readVar("--ink-2", "#161616"))
 			uniforms.uAccent.value.set(readVar("--accent", "#d9ff3a"))
 			uniforms.uHot.value.set(readVar("--hot", "#ff3d2e"))
-			renderer.setClearColor(new THREE.Color(readVar("--ink", "#080b16")), 1)
+			renderer.setClearColor(new THREE.Color(readVar("--ink", "#101010")), 1)
 			if (active && !paused) draw(performance.now())
 		},
 	}

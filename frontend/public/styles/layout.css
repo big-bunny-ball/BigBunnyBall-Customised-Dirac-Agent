@@ -151,8 +151,16 @@
 	background: #ff5a36;
 }
 
+.skin-btn[data-skin="forest"] {
+	background: #a7c080;
+}
+
 .skin-btn[data-skin="cryo"] {
 	background: var(--cryo);
+}
+
+.skin-btn[data-skin="sakura"] {
+	background: #ff7aad;
 }
 
 .skin-btn.active {
@@ -193,7 +201,9 @@
 	flex: none;
 }
 
-/* The chat pane is a grid so the stage can overlay the transcript. */
+/* The chat pane is a grid so the stage can overlay the transcript. Every child is pinned to
+   the single column: an overlay child with an explicit row would otherwise push the next
+   auto-placed child into an implicit second column. */
 .pane-chat {
 	flex: 1 1 auto;
 	display: grid;
@@ -201,6 +211,10 @@
 	grid-template-rows: auto minmax(0, 1fr) auto;
 	background: transparent;
 	border-right: none;
+}
+
+.pane-chat > * {
+	grid-column: 1;
 }
 
 .pane-chat > .chat-head {

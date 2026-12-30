@@ -148,17 +148,18 @@ export class AgentManager extends EventEmitter {
 		}
 	}
 
-	async prompt(sessionId, text) {
+	async prompt(sessionId, text, parts = []) {
 		const session = this.#require(sessionId)
 		if (session.busy) throw new Error("This session is already running a turn")
-		if (!text?.trim()) throw new Error("Prompt text is required")
+		if (!text?.trim() && !parts.length) throw new Error("Prompt text is required")
 		session.busy = true
 		this.#emitStatus(session)
 		try {
-			const result = await session.conn.request("session/prompt", {
-				sessionId,
-				prompt: [{ type: "text", text }],
-			})
+			// Ordered parts keep text and images in the order the user wrote them.
+			const prompt = parts.length
+				? parts.map((part) => (part.type === "image" ? { type: "image", data: part.data, mimeType: part.mimeType } : { type: "text", text: String(part.text ?? "") }))
+				: [{ type: "text", text }]
+			const result = await session.conn.request("session/prompt", { sessionId, prompt })
 			this.emit("event", { type: "prompt_done", sessionId, stopReason: result?.stopReason ?? null, usage: result?.usage ?? null })
 			return result
 		} catch (error) {

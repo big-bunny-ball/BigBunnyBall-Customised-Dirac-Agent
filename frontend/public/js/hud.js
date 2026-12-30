@@ -8,7 +8,7 @@ import { createCore } from "./hud-core.js"
 import { createFx } from "./hud-fx.js"
 import { createBin } from "./hud-physics.js"
 
-const SKINS = ["volt", "blaze", "cryo"]
+const SKINS = ["volt", "blaze", "forest", "cryo", "sakura"]
 
 function read(key, fallback) {
 	try {

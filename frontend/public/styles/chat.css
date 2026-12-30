@@ -712,7 +712,7 @@ details[open] > summary .tool-more {
 
 /* The shader reads behind the transcript: dim it so the text stays the loudest thing. */
 .messages {
-	background: linear-gradient(180deg, rgba(8, 11, 22, 0.4), rgba(8, 11, 22, 0.58));
+	background: linear-gradient(180deg, rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.5));
 }
 
 html[data-theme="zed"] .messages {
@@ -1074,7 +1074,7 @@ html[data-theme="zed"] .messages {
 /* ------------------------------------------------------------------ review fixes */
 .tool-row-body.collapsed {
 	max-height: 320px;
-	overflow: hidden;
+	overflow: auto;
 }
 
 .msg.permission .title {
@@ -1122,4 +1122,237 @@ html[data-theme="zed"] .messages {
 	.msg.tool-row[data-status="pending"] .tool-ico {
 		animation: none;
 	}
+}
+
+/* ------------------------------------------------------------------ response footer */
+.msg-foot {
+	display: flex;
+	justify-content: flex-end;
+	align-items: center;
+	gap: 2px;
+	margin-top: 6px;
+	color: var(--faint);
+	font-family: var(--font-mono);
+	font-size: var(--fs-2xs);
+}
+
+.msg-time {
+	margin-right: 6px;
+}
+
+.msg-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	background: none;
+	border: none;
+	color: inherit;
+	cursor: pointer;
+}
+
+.msg-btn:hover {
+	color: var(--text);
+}
+
+.msg-images {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-top: 6px;
+}
+
+.msg-images img {
+	max-width: 220px;
+	max-height: 160px;
+	border: var(--outline) solid var(--edge);
+}
+
+/* ------------------------------------------------------------------ image attachments */
+.attachments {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	padding: 8px 12px 0;
+}
+
+.attachments[hidden] {
+	display: none;
+}
+
+.attach-chip {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	max-width: 220px;
+	padding: 3px 6px 3px 3px;
+	background: var(--ink-3);
+	border: var(--outline) solid var(--edge);
+	font-family: var(--font-mono);
+	font-size: var(--fs-2xs);
+}
+
+.attach-thumb {
+	width: 22px;
+	height: 22px;
+	flex: none;
+	object-fit: cover;
+}
+
+.attach-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.attach-remove {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 16px;
+	height: 16px;
+	padding: 0;
+	background: none;
+	border: none;
+	color: var(--muted);
+	cursor: pointer;
+}
+
+.attach-remove:hover {
+	color: var(--danger);
+}
+
+.attach-preview {
+	position: absolute;
+	bottom: calc(100% + 8px);
+	left: 0;
+	z-index: var(--z-popover);
+	display: none;
+	max-width: 420px;
+	max-height: 320px;
+	border: var(--outline) solid var(--edge);
+	box-shadow: var(--shadow-hot);
+}
+
+.attach-chip:hover .attach-preview,
+.attach-chip:focus-within .attach-preview {
+	display: block;
+}
+
+/* ------------------------------------------------------------------ inline image pills */
+.attach-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	max-width: none;
+	padding: 2px 6px;
+	background: var(--ink-3);
+	border: var(--outline) solid var(--edge);
+	border-radius: 6px;
+	color: var(--text-dim);
+	font-family: var(--font-mono);
+	font-size: var(--fs-2xs);
+	line-height: 1.4;
+	cursor: default;
+}
+
+.attach-chip .icon {
+	width: 14px;
+	height: 14px;
+}
+
+.attach-chip.inline {
+	vertical-align: middle;
+}
+
+.msg-images {
+	display: inline-flex;
+	gap: 6px;
+	margin-right: 6px;
+	vertical-align: middle;
+}
+
+/* ------------------------------------------------------------------ image tokens in the prompt */
+.prompt-highlight .attach-chip {
+	background: var(--ink-3);
+	outline: var(--outline) solid var(--edge);
+	border-radius: 6px;
+}
+
+.attach-hover {
+	position: fixed;
+	z-index: var(--z-window);
+	max-width: 420px;
+	max-height: 320px;
+	border: var(--outline) solid var(--edge);
+	box-shadow: var(--shadow-hot);
+	pointer-events: none;
+}
+
+.attach-hover[hidden] {
+	display: none;
+}
+
+/* ------------------------------------------------------------------ round 11 fixes */
+/* A skewed plate leans further the taller it is, so long messages drop the skew and wrap plainly. */
+.msg.user .bubble.long {
+	transform: none;
+}
+
+.msg.user .bubble.long > * {
+	transform: none;
+}
+
+.msg.user .text {
+	overflow-wrap: anywhere;
+}
+
+/* Tool banners read like the Run Command banner: mono, a touch larger, chevron pinned right. */
+.msg.tool-row > summary .tool-text,
+.msg.tool-row > summary .tool-meta {
+	font-family: var(--font-mono);
+	font-size: var(--fs-sm);
+}
+
+.msg.tool-row > summary .chev {
+	margin-left: auto;
+	flex: none;
+	transition: transform var(--dur-1) ease;
+}
+
+.msg.tool-row[open] > summary .chev {
+	transform: rotate(90deg);
+}
+
+/* Prism sets white-space on the code element, which beat the wrap toggle until now. */
+.code-block.wrap .code-pre code {
+	white-space: pre-wrap;
+	word-break: break-word;
+	overflow-wrap: anywhere;
+}
+
+.image-preview {
+	display: grid;
+	place-items: center;
+	padding: 16px;
+	background: var(--ink);
+}
+
+.image-preview img {
+	max-width: 100%;
+	max-height: 100%;
+	border: var(--outline) solid var(--edge);
+}
+
+/* Tool banner text uses the Run Command label face, one step larger. */
+.msg.tool-row > summary .tool-text {
+	font-family: var(--font-display);
+	font-weight: 800;
+	font-style: normal;
+	font-size: var(--fs-md);
+	letter-spacing: 0.04em;
+	text-transform: none;
 }

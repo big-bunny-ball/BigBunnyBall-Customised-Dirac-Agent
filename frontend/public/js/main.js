@@ -8,7 +8,7 @@ import { initTooltips } from "./tooltip.js"
 import { initSettings } from "./settings.js"
 import { initPanels } from "./panels.js"
 import { initSessions } from "./sessions.js"
-import { $, basename, el, setToastHook, toast } from "./util.js"
+import { $, basename, el, setToastHook, showContextMenu, toast } from "./util.js"
 import { brandMark, setIcon } from "./icons.js"
 
 const state = {
@@ -320,6 +320,33 @@ const hud = initHud()
 app.hud = hud
 initTooltips()
 initSettings(app)
+
+$(".topbar")?.addEventListener("contextmenu", (event) => {
+	event.preventDefault()
+	const session = state.sessions.find((entry) => entry.sessionId === state.activeSessionId)
+	const project = session?.projectPath ?? null
+	const items = []
+	if (project) {
+		items.push({ label: "Copy project path", action: () => navigator.clipboard?.writeText(project) })
+		items.push({
+			label: "Reveal project in file explorer",
+			action: () => api.post("/api/fs/reveal", { path: project }).catch((error) => toast(error.message, "error")),
+		})
+		items.push({ label: "New session in this project", action: () => app.createSession(project) })
+		items.push("sep")
+	}
+	items.push({ label: "Close all preview tabs", action: () => app.panels?.closeAllFiles?.() })
+	items.push("sep")
+	items.push({ label: "Toggle sessions pane", action: () => app.togglePane("sessions") })
+	items.push({ label: "Toggle editor pane", action: () => app.togglePane("editor") })
+	items.push({ label: "Toggle files pane", action: () => app.togglePane("files") })
+	items.push({ label: state.chatExpanded ? "Restore chat width" : "Expand chat", action: () => setChatExpanded(!state.chatExpanded) })
+	items.push("sep")
+	items.push({ label: "Switch theme", action: () => applyTheme(state.theme === "hud" ? "zed" : "hud") })
+	items.push({ label: "Open settings", action: () => $("#settings-btn")?.click() })
+	items.push({ label: "Reload the page", action: () => location.reload() })
+	showContextMenu(event.clientX, event.clientY, items)
+})
 $("#brand-mark")?.replaceChildren(brandMark())
 setToastHook((node) => hud.toast(node))
 applyTheme(state.theme)

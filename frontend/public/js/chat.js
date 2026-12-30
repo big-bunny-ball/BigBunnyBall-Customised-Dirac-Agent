@@ -2,7 +2,7 @@
 
 import { api } from "./api.js"
 import { $, el, escapeHtml, formatTokens, openModal, toast } from "./util.js"
-import { icon, setIcon } from "./icons.js"
+import { fileIcon, icon, loadFileIcons, setIcon } from "./icons.js"
 import { renderMarkdown } from "./markdown.js"
 import { createRevealQueue } from "./typewriter.js"
 import { buildToolBody, describeTool, toolBodyIsLong, toolIconName, toolMeta, toolTitle } from "./tools.js"
@@ -26,7 +26,17 @@ function cleanUserText(text) {
 	return String(text ?? "")
 		.replace(/<environment_details>[\s\S]*?<\/environment_details>/g, "")
 		.replace(/<\/?task>/g, "")
+		// The harness wraps a message sent mid-turn in these tags; show what was typed.
+		.replace(/<feedback>\s*([\s\S]*?)\s*<\/feedback>/g, "$1")
+		.replace(/<\/?user_message>/g, "")
 		.trim()
+}
+
+const IMAGE_TOKEN = "🖼 Image"
+const IMAGE_TOKEN_PATTERN = new RegExp(`${IMAGE_TOKEN} (\\d+)`, "g")
+
+function imageToken(id) {
+	return `${IMAGE_TOKEN} ${id}`
 }
 
 export function initChat(app) {
@@ -64,6 +74,17 @@ export function initChat(app) {
 	let flushing = false
 	let queueCollapsed = false
 	let turnDecision = null
+	let turnStartedAt = 0
+	let lastUserItemId = null
+	const turnInfo = new Map()
+	const attachments = []
+	const WRITING_TOOLS = new Set(["write_to_file", "edit_file", "edit_ast"])
+	const FILE_TOOLS = new Set(["read_file", "write_to_file", "edit_file", "edit_ast", "delete_file"])
+	const IMAGE_NAME = /\.(png|jpe?g|gif|webp|bmp|svg|ico|avif)$/i
+	// File banners use the file tree's themed icons, so the set has to be loaded before they render.
+	loadFileIcons().then(() => {
+		for (const item of items) if (item.kind === "tool") update(item)
+	})
 	const queues = new Map()
 	let planItem = null
 	let lastUpdateAt = 0
@@ -119,10 +140,76 @@ export function initChat(app) {
 				return el(
 					"div",
 					{ class: "msg user" },
-					el("div", { class: "bubble" }, el("span", { class: "role-tag" }, "You"), el("div", { class: "text" }, item.text)),
+					el(
+						"div",
+						{ class: `bubble ${item.text.length > 100 || item.text.includes("\n") ? "long" : ""}` },
+						el("span", { class: "role-tag" }, "You"),
+						el(
+							"div",
+							{ class: "text" },
+							...(item.parts
+								? item.parts.map((part) =>
+										part.type === "image"
+											? el(
+													"span",
+													{ class: "attach-chip inline", tabindex: "0", title: part.name ?? "Image" },
+													icon("image"),
+													el("span", { class: "attach-name" }, "Image"),
+													el("img", { class: "attach-preview", src: `data:${part.mimeType};base64,${part.data}`, alt: "" }),
+												)
+											: part.text,
+									)
+								: [item.text]),
+						),
+					),
 				)
 			case "assistant": {
 				const html = renderMarkdown(item.shown ?? item.text, { streaming: item.streaming })
+				const index = items.indexOf(item)
+				let userItem = null
+				for (let i = index - 1; i >= 0; i--) {
+					if (items[i].kind === "user") {
+						userItem = items[i]
+						break
+					}
+				}
+				const info = userItem ? turnInfo.get(userItem.id) : null
+				const isLatest = !items.slice(index + 1).some((entry) => entry.kind === "assistant")
+				const foot = el("div", { class: "msg-foot" })
+				if (info?.ms) foot.append(el("span", { class: "msg-time" }, formatDuration(info.ms)))
+				foot.append(
+					el(
+						"button",
+						{ type: "button", class: "msg-btn", title: "Copy response", "aria-label": "Copy response", onclick: (event) => copyResponse(item, event.currentTarget) },
+						icon("copy"),
+					),
+					el(
+						"button",
+						{
+							type: "button",
+							class: "msg-btn",
+							title: "Scroll to user message",
+							"aria-label": "Scroll to user message",
+							onclick: () => scrollToItem(userItem),
+						},
+						icon("user"),
+					),
+				)
+				if (isLatest) {
+					foot.append(
+						el(
+							"button",
+							{
+								type: "button",
+								class: "msg-btn",
+								title: "Scroll to top",
+								"aria-label": "Scroll to top",
+								onclick: () => messagesEl.scrollTo({ top: 0, behavior: "smooth" }),
+							},
+							icon("chevronUp"),
+						),
+					)
+				}
 				return el(
 					"div",
 					{ class: "msg assistant" },
@@ -132,6 +219,7 @@ export function initChat(app) {
 						{ class: "body" },
 						el("span", { class: "role-tag" }, "Dirac"),
 						el("div", { class: "md", html: item.streaming ? `${html}<span class="caret"></span>` : html }),
+						foot,
 					),
 				)
 			}
@@ -173,18 +261,40 @@ export function initChat(app) {
 					)
 				} else {
 					const flag = status === "failed" ? el("span", { class: "tool-flag", title: "Failed" }, icon("close")) : null
-					details.append(
-						el(
-							"summary",
-							{},
-							el("span", { class: "tool-ico" }, icon(info.icon)),
-							el("span", { class: "tool-text" }, info.text),
-							el("span", { class: "tool-meta" }, toolMeta(item)),
-							flag,
-							icon("chevronRight", "chev"),
-						),
-						body,
+					const target = toolPaths(item.rawInput)[0]
+					const fileName = target ? target.split(/[\\/]/).pop() : ""
+					const bannerIcon = fileName && IMAGE_NAME.test(fileName)
+						? icon("image")
+						: fileName && FILE_TOOLS.has(item.name ?? "")
+							? fileIcon(fileName, { className: "tree-icon" })
+							: (item.name ?? "").startsWith("mcp_")
+								? icon("gear")
+								: icon(info.icon)
+					// The chevron unfolds the card; the rest of the banner opens the file in the preview.
+					const chevron = icon("chevronRight", "chev")
+					chevron.addEventListener("click", (event) => {
+						event.preventDefault()
+						event.stopPropagation()
+						details.open = !details.open
+					})
+					const summary = el(
+						"summary",
+						{},
+						el("span", { class: "tool-ico" }, bannerIcon),
+						el("span", { class: "tool-text" }, info.text),
+						el("span", { class: "tool-meta" }, toolMeta(item)),
+						flag,
+						chevron,
 					)
+					if (target) {
+						const root = app.state.sessions.find((entry) => entry.sessionId === app.state.activeSessionId)?.projectPath ?? ""
+						const absolute = /^[a-zA-Z]:[\\/]/.test(target) || target.startsWith("/") ? target : `${root}/${target}`.replace(/\\/g, "/")
+						summary.addEventListener("click", (event) => {
+							event.preventDefault()
+							app.panels?.openFile?.(absolute)
+						})
+					}
+					details.append(summary, body)
 				}
 				details.open = item.open !== false
 				details.addEventListener("toggle", () => {
@@ -415,11 +525,56 @@ export function initChat(app) {
 
 	function appendUser(rawText) {
 		const text = cleanUserText(rawText)
-		if (!text) return
+		if (!text) return null
 		const last = lastItem()
-		if (last?.kind === "user" && last.text === text) return
+		if (last?.kind === "user" && last.text === text) return last
 		addTurnDivider()
-		add({ kind: "user", text })
+		const item = add({ kind: "user", text })
+		turnStartedAt = Date.now()
+		lastUserItemId = item?.id ?? null
+		return item
+	}
+
+	function recordTurn() {
+		if (!lastUserItemId || !turnStartedAt) return
+		turnInfo.set(lastUserItemId, { ms: Date.now() - turnStartedAt })
+		turnStartedAt = 0
+		for (const item of items) if (item.kind === "assistant") update(item)
+	}
+
+	function formatDuration(ms) {
+		if (ms < 1000) return `${Math.max(1, Math.round(ms))}ms`
+		const seconds = Math.round(ms / 100) / 10
+		if (seconds < 60) return `${seconds}s`
+		return `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`
+	}
+
+	function copyResponse(item, button) {
+		navigator.clipboard?.writeText(item.text ?? "").then(
+			() => {
+				button.title = "Copied"
+				setTimeout(() => {
+					button.title = "Copy response"
+				}, 1200)
+			},
+			() => toast("Could not copy the response.", "error"),
+		)
+	}
+
+	function scrollToItem(target) {
+		const node = target ? nodes.get(target.id) : null
+		node?.scrollIntoView({ behavior: "smooth", block: "center" })
+	}
+
+	function toolPaths(rawInput) {
+		if (!rawInput || typeof rawInput !== "object") return []
+		const list = []
+		if (typeof rawInput.path === "string") list.push(rawInput.path)
+		if (Array.isArray(rawInput.paths)) list.push(...rawInput.paths.filter((entry) => typeof entry === "string"))
+		if (Array.isArray(rawInput.files)) {
+			for (const file of rawInput.files) if (typeof file?.path === "string") list.push(file.path)
+		}
+		return list
 	}
 
 	function appendAssistantInstant(text) {
@@ -444,6 +599,14 @@ export function initChat(app) {
 	}
 
 	function upsertTool(call) {
+		upsertToolInner(call)
+		// The editor pane shows the file the agent just changed, not a stale copy.
+		if (call.status === "completed" && WRITING_TOOLS.has(call.name ?? "")) {
+			for (const path of toolPaths(call.rawInput)) app.panels?.refreshFile?.(path)
+		}
+	}
+
+	function upsertToolInner(call) {
 		const existing = toolIndex.get(call.toolCallId)
 		const name = call.name ?? existing?.name ?? "tool"
 		// The respond tool is an internal turn marker: its text arrives as an assistant message.
@@ -778,16 +941,34 @@ export function initChat(app) {
 		const session = app.state.sessions.find((entry) => entry.sessionId === sessionId)
 		if (!session || session.readOnly) throw new Error("This session is read-only.")
 		await app.ensureSessionOpen(session)
+		// Split the text at the image tokens so text and images keep their order on the wire.
+		const parts = []
+		let cursor = 0
+		for (const match of text.matchAll(IMAGE_TOKEN_PATTERN)) {
+			const before = text.slice(cursor, match.index)
+			if (before) parts.push({ type: "text", text: before })
+			const attachment = attachmentById(Number(match[1]))
+			if (attachment) parts.push({ type: "image", data: attachment.data, mimeType: attachment.mimeType, name: attachment.name })
+			cursor = match.index + match[0].length
+		}
+		const tail = text.slice(cursor)
+		if (tail || !parts.length) parts.push({ type: "text", text: tail })
+		const sent = attachments.splice(0, attachments.length)
 		busy = true
 		try {
-			await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/prompt`, { text })
+			await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/prompt`, { text, parts })
 		} catch (error) {
+			for (const image of sent) attachments.push(image)
 			// A rejection because the agent is still working leaves the turn running.
 			busy = /already running a turn/i.test(error.message)
 			throw error
 		}
 		// Only now is the turn really running, so a rejected prompt leaves no phantom bubble.
-		appendUser(text)
+		const item = appendUser(text)
+		if (item) {
+			item.parts = parts
+			update(item)
+		}
 		const rect = sendBtn.getBoundingClientRect()
 		app.hud?.burst(rect.left + rect.width / 2, rect.top + rect.height / 2)
 		app.hud?.press(sendBtn)
@@ -982,6 +1163,7 @@ export function initChat(app) {
 	function handlePromptDone(event) {
 		if (event.sessionId !== app.state.activeSessionId) return
 		turnDecision = null
+		recordTurn()
 		reveal.flushAll()
 		for (const item of items) {
 			if (item.kind !== "thinking" || !item.open || item.userToggled) continue
@@ -1000,6 +1182,7 @@ export function initChat(app) {
 	function handlePromptError(event) {
 		if (event.sessionId !== app.state.activeSessionId) return
 		turnDecision = null
+		recordTurn()
 		reveal.flushAll()
 		add({ kind: "notice", error: true, text: `Turn failed: ${event.error}` })
 	}
@@ -1036,6 +1219,7 @@ export function initChat(app) {
 
 	function inlineMarks(text) {
 		return escapeHtml(text)
+			.replace(new RegExp(`(${IMAGE_TOKEN} (\\d+))`, "g"), '<span class="attach-chip" data-image="$2">$1</span>')
 			.replace(/(^|\s)([@/][^\s@/]*)/g, '$1<span class="hl-mention">$2</span>')
 			.replace(/\*\*([^*]+)\*\*/g, '<span class="hl-strong">**$1**</span>')
 			.replace(/`([^`]+)`/g, '<span class="hl-code">`$1`</span>')
@@ -1232,6 +1416,108 @@ export function initChat(app) {
 	$("#attach-selection").addEventListener("click", () => {
 		closePopovers()
 		attachSelection()
+	})
+
+	// ------------------------------------------------------------ image attachments
+	// Images live in the prompt text as a token ("<icon> Image 1") that the highlight layer
+	// paints as a pill, so they keep their place relative to what is typed around them.
+	const MAX_ATTACHMENTS = 8
+	const MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024
+	const hoverPreview = $("#attach-hover")
+
+	function attachmentById(id) {
+		return attachments.find((entry) => entry.id === id) ?? null
+	}
+
+	/** Drop attachments whose token the user deleted from the text. */
+	function pruneAttachments() {
+		const present = new Set([...textarea.value.matchAll(IMAGE_TOKEN_PATTERN)].map((match) => Number(match[1])))
+		for (let index = attachments.length - 1; index >= 0; index--) {
+			if (!present.has(attachments[index].id)) attachments.splice(index, 1)
+		}
+	}
+
+	function nextAttachmentId() {
+		let id = 1
+		while (attachmentById(id)) id += 1
+		return id
+	}
+
+	function addAttachment(file) {
+		if (!file?.type?.startsWith("image/")) {
+			toast("Only images can be attached.", "error")
+			return
+		}
+		if (attachments.length >= MAX_ATTACHMENTS) {
+			toast(`At most ${MAX_ATTACHMENTS} images per message.`, "error")
+			return
+		}
+		if (file.size > MAX_ATTACHMENT_BYTES) {
+			toast("That image is larger than 8 MB.", "error")
+			return
+		}
+		const reader = new FileReader()
+		reader.onload = () => {
+			const result = String(reader.result ?? "")
+			const data = result.includes(",") ? result.slice(result.indexOf(",") + 1) : result
+			const id = nextAttachmentId()
+			attachments.push({ id, name: file.name || "image", mimeType: file.type, data })
+			const start = textarea.selectionStart ?? textarea.value.length
+			const end = textarea.selectionEnd ?? textarea.value.length
+			const token = `${imageToken(id)} `
+			textarea.setRangeText(token, start, end, "end")
+			textarea.focus()
+			autoGrow()
+			syncHighlight()
+		}
+		reader.onerror = () => toast("Could not read that image.", "error")
+		reader.readAsDataURL(file)
+	}
+
+	function hideHoverPreview() {
+		if (hoverPreview) hoverPreview.hidden = true
+	}
+
+	textarea.addEventListener("mousemove", (event) => {
+		if (!hoverPreview || !highlightEl) return
+		const pill = [...highlightEl.querySelectorAll(".attach-chip")].find((node) => {
+			const rect = node.getBoundingClientRect()
+			return event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom
+		})
+		const attachment = pill ? attachmentById(Number(pill.dataset.image)) : null
+		if (!attachment) {
+			hideHoverPreview()
+			return
+		}
+		hoverPreview.src = `data:${attachment.mimeType};base64,${attachment.data}`
+		const rect = pill.getBoundingClientRect()
+		hoverPreview.hidden = false
+		hoverPreview.style.left = `${Math.max(8, Math.min(window.innerWidth - 428, rect.left))}px`
+		hoverPreview.style.top = `${Math.max(8, rect.top - hoverPreview.offsetHeight - 10)}px`
+	})
+	textarea.addEventListener("mouseleave", hideHoverPreview)
+	textarea.addEventListener("input", pruneAttachments)
+	textarea.addEventListener("paste", (event) => {
+		const files = [...(event.clipboardData?.files ?? [])].filter((file) => file.type.startsWith("image/"))
+		if (!files.length) return
+		event.preventDefault()
+		for (const file of files) addAttachment(file)
+	})
+	form.addEventListener("dragover", (event) => event.preventDefault())
+	form.addEventListener("drop", (event) => {
+		const files = [...(event.dataTransfer?.files ?? [])].filter((file) => file.type.startsWith("image/"))
+		if (!files.length) return
+		event.preventDefault()
+		for (const file of files) addAttachment(file)
+	})
+	const imageInput = $("#image-input")
+	$("#attach-image")?.addEventListener("click", () => {
+		closePopovers()
+		imageInput?.click()
+	})
+	imageInput?.addEventListener("change", () => {
+		for (const file of imageInput.files ?? []) addAttachment(file)
+		imageInput.value = ""
 	})
 	document.addEventListener("click", (event) => {
 		if (optionsPopover.hidden && attachPopover.hidden) return

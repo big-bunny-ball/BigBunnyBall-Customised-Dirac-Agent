@@ -4,6 +4,7 @@
 // Safety: every agent process is spawned with an isolated DIRAC_DIR (see lib/env.mjs),
 // so nothing here can write to the live ~/.dirac used by the Zed ACP sessions.
 
+import { spawn } from "node:child_process"
 import fs from "node:fs"
 import http from "node:http"
 import path from "node:path"
@@ -252,10 +253,15 @@ async function handleApi(req, res, url) {
 			return sendJson(res, 200, manager.summary(session))
 		}
 		if (method === "POST" && action === "prompt") {
-			const body = await readBody(req)
+			const body = await readBody(req, 25_000_000)
 			const check = manager.canPrompt(sessionId)
 			if (!check.ok) return sendJson(res, 409, { error: check.reason })
-			manager.prompt(sessionId, body.text).catch((error) => log(`[prompt] ${sessionId}: ${error?.message ?? error}`))
+			const parts = Array.isArray(body.parts)
+				? body.parts
+						.filter((part) => part && (part.type === "text" || (part.type === "image" && typeof part.data === "string" && typeof part.mimeType === "string")))
+						.slice(0, 40)
+				: []
+			manager.prompt(sessionId, body.text, parts).catch((error) => log(`[prompt] ${sessionId}: ${error?.message ?? error}`))
 			return sendJson(res, 202, { accepted: true })
 		}
 		if (method === "POST" && action === "cancel") {
@@ -321,6 +327,41 @@ async function handleApi(req, res, url) {
 	}
 	if (method === "GET" && pathname === "/api/fs/read") {
 		return sendJson(res, 200, readFileText(searchParams.get("path")))
+	}
+
+	if (method === "POST" && pathname === "/api/fs/reveal") {
+		const body = await readBody(req)
+		const target = path.resolve(String(body.path ?? ""))
+		if (!target || !fs.existsSync(target)) return sendJson(res, 404, { error: "Path not found" })
+		const directory = fs.statSync(target).isDirectory() ? target : path.dirname(target)
+		const opener = process.platform === "win32" ? "explorer" : process.platform === "darwin" ? "open" : "xdg-open"
+		try {
+			spawn(opener, [directory], { detached: true, stdio: "ignore" }).unref()
+		} catch (error) {
+			return sendJson(res, 500, { error: error?.message ?? String(error) })
+		}
+		return sendJson(res, 200, { revealed: directory })
+	}
+
+	if (method === "GET" && pathname === "/api/fs/raw") {
+		const filePath = path.resolve(searchParams.get("path") ?? "")
+		const types = {
+			".png": "image/png",
+			".jpg": "image/jpeg",
+			".jpeg": "image/jpeg",
+			".gif": "image/gif",
+			".webp": "image/webp",
+			".bmp": "image/bmp",
+			".svg": "image/svg+xml",
+			".ico": "image/x-icon",
+			".avif": "image/avif",
+		}
+		const type = types[path.extname(filePath).toLowerCase()]
+		if (!type) return sendJson(res, 415, { error: "Only images are served raw" })
+		if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) return sendJson(res, 404, { error: "File not found" })
+		res.writeHead(200, { "content-type": type, "cache-control": "no-store" })
+		fs.createReadStream(filePath).pipe(res)
+		return
 	}
 
 	if (method === "GET" && pathname === "/api/fs/search") {

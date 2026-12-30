@@ -38,7 +38,7 @@
 					<div class="readout" id="readout" title="Frames per second"><span>FPS <b id="ro-fps">60</b></span></div>
 					<button class="icon-btn" id="settings-btn" title="Settings" aria-label="Settings" aria-haspopup="dialog"></button>
 					<div class="popover" id="settings-popover" hidden></div>
-					<div class="skins" id="skins" title="Skin"><button type="button" class="skin-btn active" data-skin="volt" aria-label="Volt skin"></button><button type="button" class="skin-btn" data-skin="blaze" aria-label="Blaze skin"></button><button type="button" class="skin-btn" data-skin="cryo" aria-label="Cryo skin"></button></div>
+					<div class="skins" id="skins" title="Skin"><button type="button" class="skin-btn active" data-skin="volt" aria-label="Volt skin"></button><button type="button" class="skin-btn" data-skin="blaze" aria-label="Blaze skin"></button><button type="button" class="skin-btn" data-skin="forest" aria-label="Forest skin"></button><button type="button" class="skin-btn" data-skin="cryo" aria-label="Cryo skin"></button><button type="button" class="skin-btn" data-skin="sakura" aria-label="Sakura skin"></button></div>
 					<div class="status-pill" id="status-pill" data-state="idle">idle</div>
 					<button class="icon-btn" id="toggle-theme" title="Switch theme (Zed / HUD)" aria-label="Switch theme"></button>
 					<button class="icon-btn" id="toggle-chat-expand" title="Expand chat (Ctrl+Shift+E)" aria-label="Expand chat"></button>
@@ -84,6 +84,7 @@
 					</div>
 					<form class="composer" id="composer" autocomplete="off">
 						<div class="queue" id="queue" hidden></div>
+						<img class="attach-hover" id="attach-hover" alt="" hidden />
 						<div class="composer-input">
 							<div class="prompt-highlight" id="prompt-highlight" aria-hidden="true"></div>
 							<textarea id="prompt" rows="3" placeholder="Ask Dirac…  (Enter to send, Shift+Enter for a new line)"></textarea>
@@ -120,8 +121,10 @@
 								<button type="button" class="menu-row" id="attach-file">Insert file path…</button>
 								<button type="button" class="menu-row" id="attach-preview">Insert the previewed file</button>
 								<button type="button" class="menu-row" id="attach-selection">Insert the previewed selection</button>
+								<button type="button" class="menu-row" id="attach-image">Attach image…</button>
 							</div>
 						</div>
+						<input type="file" id="image-input" accept="image/*" multiple hidden />
 						<div class="mention-popover" id="mention-popover" hidden></div>
 					</form>
 				</section>

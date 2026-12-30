@@ -1,27 +1,5 @@
 /* Syntax colours, one set per theme. */
 
-:root {
-	--syn-kw: #ff5a8a;
-	--syn-str: #d9ff3a;
-	--syn-num: #2fd6ff;
-	--syn-fn: #7ad7ff;
-	--syn-com: #6b7399;
-	--syn-type: #ffb224;
-	--syn-punct: #b9c0dd;
-	--syn-tag: #ff3d2e;
-}
-
-html[data-theme="zed"] {
-	--syn-kw: #b0155a;
-	--syn-str: #3d6b00;
-	--syn-num: #0b6f8f;
-	--syn-fn: #0b5f8a;
-	--syn-com: #7b7f92;
-	--syn-type: #9a5b00;
-	--syn-punct: #4b5068;
-	--syn-tag: #c2251a;
-}
-
 code[class*="language-"],
 pre[class*="language-"] {
 	color: var(--code-fg);

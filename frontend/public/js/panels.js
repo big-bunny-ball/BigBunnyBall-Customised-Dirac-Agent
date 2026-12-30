@@ -2,7 +2,7 @@
 // central extensions window (skills, tools, rules).
 
 import { api } from "./api.js"
-import { $, basename, el, formatDateTime, highlight, toast } from "./util.js"
+import { $, basename, el, formatDateTime, highlight, showContextMenu, toast } from "./util.js"
 import { fileIcon, icon, loadFileIcons, setIcon } from "./icons.js"
 import { renderMarkdown } from "./markdown.js"
 
@@ -108,20 +108,66 @@ export function initPanels(app) {
 	// ---------- editor ----------
 	async function openFile(path) {
 		app.togglePane?.("editor", true)
-		const existing = app.state.openFiles.find((file) => file.path === path)
+		const same = (a, b) => a === b || a.split(String.fromCharCode(92)).join("/") === b.split(String.fromCharCode(92)).join("/")
+		const existing = app.state.openFiles.find((file) => same(file.path, path))
 		if (existing) {
-			app.state.activeFile = path
+			app.state.activeFile = existing.path
 			renderEditor()
 			return
 		}
 		try {
 			const file = await api.get(`/api/fs/read?path=${encodeURIComponent(path)}`)
 			app.state.openFiles.push(file)
-			app.state.activeFile = path
+			// The server resolves the path, so use its form as the active file.
+			app.state.activeFile = file.path
 			renderEditor()
 		} catch (error) {
 			toast(error.message, "error")
 		}
+	}
+
+	/** Re-read a file the agent changed so the preview never shows a stale copy. */
+	async function refreshFile(path) {
+		const open = app.state.openFiles.find((file) => file.path === path || file.path.endsWith(path) || path.endsWith(file.path))
+		if (!open) return
+		try {
+			Object.assign(open, await api.get(`/api/fs/read?path=${encodeURIComponent(open.path)}`))
+			if (app.state.activeFile === open.path) renderEditor()
+			else renderTabs()
+		} catch (error) {
+			toast(error.message, "error")
+		}
+	}
+
+	function tabMenu(file, event) {
+		event.preventDefault()
+		const root = app.state.sessions.find((entry) => entry.sessionId === app.state.activeSessionId)?.projectPath ?? ""
+		const relative = root && file.path.startsWith(root) ? file.path.slice(root.length + 1) : file.path
+		showContextMenu(event.clientX, event.clientY, [
+			{ label: "Close", action: () => closeFile(file.path) },
+			{ label: "Close all", action: () => closeAllFiles() },
+			{
+				label: "Close others",
+				action: () => {
+					app.state.openFiles = app.state.openFiles.filter((entry) => entry.path === file.path)
+					app.state.activeFile = file.path
+					renderEditor()
+				},
+			},
+			"sep",
+			{ label: "Copy path", action: () => navigator.clipboard?.writeText(file.path) },
+			{ label: "Copy relative path", action: () => navigator.clipboard?.writeText(relative) },
+			{
+				label: "Reveal in file explorer",
+				action: () => api.post("/api/fs/reveal", { path: file.path }).catch((error) => toast(error.message, "error")),
+			},
+		])
+	}
+
+	function closeAllFiles() {
+		app.state.openFiles = []
+		app.state.activeFile = null
+		renderEditor()
 	}
 
 	function closeFile(path) {
@@ -151,6 +197,7 @@ export function initPanels(app) {
 					{
 						class: `tab ${file.path === app.state.activeFile ? "active" : ""}`,
 						title: file.path,
+						oncontextmenu: (event) => tabMenu(file, event),
 						onclick: () => {
 							app.state.activeFile = file.path
 							renderEditor()
@@ -177,6 +224,16 @@ export function initPanels(app) {
 			return
 		}
 		if (file.binary) {
+			if (/\.(png|jpe?g|gif|webp|bmp|svg|ico|avif)$/i.test(file.name)) {
+				editorBody.append(
+					el(
+						"div",
+						{ class: "image-preview" },
+						el("img", { src: `/api/fs/raw?path=${encodeURIComponent(file.path)}`, alt: file.name }),
+					),
+				)
+				return
+			}
 			editorBody.append(el("div", { class: "empty" }, "Binary file — not shown."))
 			return
 		}
@@ -390,7 +447,9 @@ export function initPanels(app) {
 	renderEditor()
 
 	app.panels = {
+		closeAllFiles,
 		closeExtensions,
+		refreshFile,
 		getSelection,
 		loadExtensions,
 		openExtensions,
