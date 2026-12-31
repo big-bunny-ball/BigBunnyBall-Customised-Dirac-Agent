@@ -19,6 +19,7 @@ Layout:
 3. **Do not run `npm run cli:link` or `npm run cli:dev`.** They call `npm link` and create a global `dirac-cli`. Use `npm run cli:build`, then `node cli/dist/cli.mjs`.
 4. **Do not print secrets.** `~/.dirac/data/globalState.json` and `secrets.json` contain API keys. Grep for the field you need; never `cat` those files.
 5. **Ports:** the frontend defaults to `127.0.0.1:4179`. Do not use 8088, 8888 or 8765 — they already point at other frontends.
+6. **Never restart the frontend server from a session that runs on it.** When a change needs a restart (`frontend/server.mjs` or anything under `frontend/lib/`), make the edit and tell the user to restart. Stopping the server kills the agent's own connection and the turn it is in.
 
 ## Frontend development
 

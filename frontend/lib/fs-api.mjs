@@ -123,12 +123,27 @@ function parentOf(directory) {
 	return parent === directory ? null : parent
 }
 
+/** Existing drive roots, so a picker can move between drives. */
+function driveRoots() {
+	if (process.platform !== "win32") return []
+	const roots = []
+	for (let code = 65; code <= 90; code++) {
+		const root = `${String.fromCharCode(code)}:\\`
+		try {
+			if (fs.existsSync(root)) roots.push(root)
+		} catch {
+			// an unreadable drive is simply not offered
+		}
+	}
+	return roots
+}
+
 export function browseDirectories(input) {
 	const directory = input ? path.resolve(input) : process.cwd()
 	if (!fs.existsSync(directory) || !fs.statSync(directory).isDirectory()) {
 		throw new Error(`Not a directory: ${directory}`)
 	}
-	return { path: directory, parent: parentOf(directory), entries: entriesOf(directory, { dirsOnly: true }) }
+	return { path: directory, parent: parentOf(directory), drives: driveRoots(), entries: entriesOf(directory, { dirsOnly: true }) }
 }
 
 export function listDirectory(input) {

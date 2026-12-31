@@ -170,8 +170,10 @@ export function fileIconUrl(name, { dir = false, expanded = false } = {}) {
 		const state = expanded ? "expanded" : "collapsed"
 		return toUrl(named?.[state] ?? manifest.directoryIcons?.[state])
 	}
+	// The icon set has no entry for some module extensions; fall back to their base language.
 	const suffix = lower.includes(".") ? lower.split(".").pop() : ""
-	const key = manifest.fileStems?.[lower] ?? manifest.fileSuffixes?.[suffix] ?? "generic_file"
+	const alias = { mjs: "js", cjs: "js", mts: "ts", cts: "ts" }[suffix] ?? suffix
+	const key = manifest.fileStems?.[lower] ?? manifest.fileSuffixes?.[alias] ?? "generic_file"
 	return iconPath(key) ?? iconPath("generic_file")
 }
 

@@ -258,7 +258,8 @@ export function initChat(app) {
 				return details
 			}
 			case "tool": {
-				const info = describeTool(item)
+				const target = toolPath(item)
+				const info = describeTool(item, target)
 				const status = item.status ?? "pending"
 				const isRun = info.kind === "run"
 				const details = el("details", { class: `msg ${isRun ? "run-card" : "tool-row"}`, dataset: { kind: info.kind, status } })
@@ -280,7 +281,6 @@ export function initChat(app) {
 					)
 				} else {
 					const flag = status === "failed" ? el("span", { class: "tool-flag", title: "Failed" }, icon("close")) : null
-					const target = toolPaths(item.rawInput)[0]
 					const fileName = target ? target.split(/[\\/]/).pop() : ""
 					const bannerIcon = fileName && IMAGE_NAME.test(fileName)
 						? icon("image")
@@ -315,7 +315,7 @@ export function initChat(app) {
 					}
 					details.append(summary, body)
 				}
-				details.open = item.open !== false
+				details.open = item.open === true
 				details.addEventListener("toggle", () => {
 					if (details.open === item.open) return
 					item.open = details.open
@@ -470,6 +470,9 @@ export function initChat(app) {
 			const summary = node.querySelector("summary")
 			const freshSummary = fresh.querySelector("summary")
 			if (summary && freshSummary) {
+				const iconBox = summary.querySelector(".tool-ico")
+				const freshIconBox = freshSummary.querySelector(".tool-ico")
+				if (iconBox && freshIconBox) iconBox.replaceChildren(...freshIconBox.childNodes)
 				const text = summary.querySelector(".tool-text, .run-line")
 				const freshText = freshSummary.querySelector(".tool-text, .run-line")
 				if (text && freshText) text.replaceChildren(...freshText.childNodes)
@@ -621,6 +624,16 @@ export function initChat(app) {
 		node?.scrollIntoView({ behavior: "smooth", block: "center" })
 	}
 
+	/** The file a tool call is about: its input, the ACP locations, or the path in its title. */
+	function toolPath(item) {
+		const fromInput = toolPaths(item.rawInput)[0]
+		if (fromInput) return fromInput
+		const location = item.locations?.[0]?.path
+		if (location) return location
+		const tokens = String(item.title ?? "").split(/\s+/).reverse()
+		return tokens.find((token) => /[./]/.test(token) && !token.endsWith(":")) ?? null
+	}
+
 	function toolPaths(rawInput) {
 		if (!rawInput || typeof rawInput !== "object") return []
 		const list = []
@@ -668,12 +681,13 @@ export function initChat(app) {
 		if (name === "respond") return
 		let item = existing
 		if (!item) {
-			item = push({ kind: "tool", toolCallId: call.toolCallId, name, title: "", status: "pending", content: [], open: true, startedAt: Date.now() })
+			item = push({ kind: "tool", toolCallId: call.toolCallId, name, title: "", status: "pending", content: [], open: false, startedAt: Date.now() })
 			if (messagesEl.querySelector(".empty")) messagesEl.replaceChildren()
 			mount(item)
 			prune()
 		}
 		if (call.name !== undefined) item.name = call.name
+		if (call.locations !== undefined) item.locations = call.locations
 		if (call.title !== undefined) item.title = call.title
 		if (call.status !== undefined) item.status = call.status
 		if (call.content !== undefined) item.content = call.content

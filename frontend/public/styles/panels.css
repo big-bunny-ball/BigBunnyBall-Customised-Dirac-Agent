@@ -612,3 +612,67 @@
 	background: var(--ink-4);
 	color: var(--text-dim);
 }
+
+/* Extension categories: rules follow the accent, tools are green, skills are purple. */
+.ext-card[data-kind="rule"] .ext-card-icon {
+	background: var(--accent);
+	color: var(--accent-ink);
+}
+
+.ext-card[data-kind="tool"] .ext-card-icon {
+	background: var(--cat-tools);
+	color: #0a0a0a;
+}
+
+.ext-card[data-kind="skill"] .ext-card-icon {
+	background: var(--cat-skills);
+	color: #0a0a0a;
+}
+
+.ext-section-head[data-kind="rule"] .icon {
+	color: var(--accent);
+}
+
+.ext-section-head[data-kind="tool"] .icon {
+	color: var(--cat-tools);
+}
+
+.ext-section-head[data-kind="skill"] .icon {
+	color: var(--cat-skills);
+}
+
+.ext-section[data-kind="rule"] .ext-section-head .icon {
+	color: var(--accent);
+}
+
+.ext-section[data-kind="tool"] .ext-section-head .icon {
+	color: var(--cat-tools);
+}
+
+.ext-section[data-kind="skill"] .ext-section-head .icon {
+	color: var(--cat-skills);
+}
+
+.dir-drives {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	padding: 2px 0 6px;
+	margin-bottom: 4px;
+	border-bottom: 1px solid var(--line);
+}
+
+.dir-drive {
+	padding: 2px 8px;
+	background: var(--ink-3);
+	color: var(--text-dim);
+	border: var(--outline) solid var(--edge);
+	font-family: var(--font-mono);
+	font-size: var(--fs-2xs);
+	cursor: pointer;
+}
+
+.dir-drive:hover {
+	background: var(--accent);
+	color: var(--accent-ink);
+}

@@ -219,8 +219,9 @@ export function initSessions(app) {
 	function newProjectDialog() {
 		const input = el("input", { type: "text", placeholder: "D:\\path\\to\\project", spellcheck: "false" })
 		const list = el("div", { class: "dir-list" })
-		const status = el("div", { class: "hint" }, "Type a path, or browse from the list below.")
-		let current = app.state.projects.at(-1)?.path ?? ""
+		const status = el("div", { class: "hint" }, "Pick a folder below, or type a path and press Enter.")
+		const active = app.state.sessions.find((entry) => entry.sessionId === app.state.activeSessionId)?.projectPath
+		let current = active ?? app.state.projects.at(-1)?.path ?? ""
 
 		async function browse(path) {
 			try {
@@ -228,19 +229,48 @@ export function initSessions(app) {
 				current = data.path
 				input.value = data.path
 				list.replaceChildren()
-				if (data.parent) list.append(el("div", { class: "dir-row up", onclick: () => browse(data.parent) }, ".."))
-				for (const entry of data.entries) {
-					list.append(el("div", { class: "dir-row", onclick: () => browse(entry.path) }, entry.name))
+				const row = (label, path, className) =>
+					el(
+						"div",
+						{
+							class: `dir-row ${className}`,
+							tabindex: "0",
+							onclick: () => browse(path),
+							onkeydown: (event) => {
+								if (event.key === "Enter" || event.key === " ") {
+									event.preventDefault()
+									browse(path)
+								}
+							},
+						},
+						label,
+					)
+				if (data.drives?.length) {
+					list.append(
+						el(
+							"div",
+							{ class: "dir-drives" },
+							...data.drives.map((drive) =>
+								el("button", { type: "button", class: "dir-drive", onclick: () => browse(drive) }, drive.replace(/[\\/]$/, "")),
+							),
+						),
+					)
 				}
-				status.textContent = `${data.entries.length} folders`
+				if (data.parent) list.append(row(".. (up one level)", data.parent, "up"))
+				for (const entry of data.entries) list.append(row(entry.name, entry.path, ""))
+				status.textContent = `${data.entries.length} folders in ${data.path}`
 			} catch (error) {
 				status.textContent = error.message
 			}
 		}
 
-		async function submit() {
+		async function submit(path = input.value.trim()) {
+			if (!path) {
+				status.textContent = "Choose a folder first."
+				return
+			}
 			try {
-				await api.post("/api/projects", { path: input.value.trim() })
+				await api.post("/api/projects", { path })
 				toast("Project added")
 				close()
 				await app.refreshState()
@@ -254,17 +284,18 @@ export function initSessions(app) {
 			content: el("div", {}, el("div", { class: "row" }, input), list, status),
 			footer: [
 				el("button", { class: "btn ghost", onclick: () => close() }, "Cancel"),
-				el("button", { class: "btn primary", onclick: submit }, "Add project"),
+				el("button", { class: "btn ghost", onclick: () => submit(current) }, "Use this folder"),
+				el("button", { class: "btn primary", onclick: () => submit() }, "Add typed path"),
 			],
 		})
 		input.addEventListener("keydown", (event) => {
-			if (event.key === "Enter") submit()
+			// Enter goes to the typed folder; the buttons are what add a project.
+			if (event.key === "Enter") browse(input.value.trim())
 		})
 		browse(current)
 	}
 
 	function render() {
-		// A refresh must not rebuild the row under a rename input that is being typed into.
 		// A refresh must not rebuild the row under a rename input that is being typed into,
 		// but the render that first shows the input still has to run.
 		if (renamingId && listEl.querySelector(".session-rename")) return
@@ -277,10 +308,36 @@ export function initSessions(app) {
 		}
 		for (const group of visible) {
 			const isCollapsed = collapsed.has(group.path)
+			const registered = app.state.projects.some((project) => project.path === group.path)
 			const head = el(
 				"div",
 				{
 					class: "group-head",
+					title: group.path,
+					oncontextmenu: (event) => {
+						event.preventDefault()
+						const items = [
+							{ label: "New session in this project", action: () => app.createSession(group.path) },
+							{ label: "Copy project path", action: () => navigator.clipboard?.writeText(group.path) },
+						]
+						if (registered) {
+							items.push("sep")
+							items.push({
+								label: "Remove project",
+								danger: true,
+								action: async () => {
+									try {
+										await api.delete("/api/projects", { path: group.path })
+										toast("Project removed. Its sessions stay in the list.")
+										await app.refreshState()
+									} catch (error) {
+										toast(error.message, "error")
+									}
+								},
+							})
+						}
+						showContextMenu(event.clientX, event.clientY, items)
+					},
 					onclick: () => {
 						if (collapsed.has(group.path)) collapsed.delete(group.path)
 						else collapsed.add(group.path)

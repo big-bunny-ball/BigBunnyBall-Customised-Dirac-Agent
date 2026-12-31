@@ -102,6 +102,8 @@
 	--info: #2fd6ff;
 	--diff-add-fg: #9af5c8;
 	--diff-del-fg: #ffb3aa;
+	--cat-tools: #4be39b;
+	--cat-skills: #b48ef2;
 
 	/* Skin (swapped by html[data-skin]) */
 	--accent: var(--volt);

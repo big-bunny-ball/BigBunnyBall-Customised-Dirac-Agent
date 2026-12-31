@@ -369,7 +369,7 @@ export function initPanels(app) {
 		if (!rows.length) return null
 		return el(
 			"div",
-			{ class: "ext-section" },
+			{ class: "ext-section", dataset: { kind: title.toLowerCase().replace(/s$/, "") } },
 			el("div", { class: "ext-section-head" }, icon(iconName), el("span", {}, title), el("span", { class: "count" }, String(rows.length))),
 			el("div", { class: "ext-grid" }, ...rows),
 		)

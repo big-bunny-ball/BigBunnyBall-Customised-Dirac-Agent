@@ -358,11 +358,11 @@ export function toolBodyIsLong(item) {
 }
 
 /** Natural-language summary of a tool call, worded the way Zed words its rows. */
-export function describeTool(item) {
+export function describeTool(item, hint = null) {
 	const name = item.name ?? "tool"
 	const input = item.rawInput && typeof item.rawInput === "object" ? item.rawInput : null
 	const status = item.status ?? "pending"
-	const path = pathOf(input)
+	const path = pathOf(input) ?? hint
 	const file = path ? basename(path) : null
 	const target = file ?? path ?? "file"
 	const done = status === "completed" || status === "failed"
