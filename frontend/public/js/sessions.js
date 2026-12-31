@@ -44,6 +44,9 @@ export function initSessions(app) {
 	function sessionRow(session) {
 		const meta = el("div", { class: "session-meta" }, formatRelative(session.updatedAt))
 		if (session.archived) meta.append(el("span", { class: "badge archived" }, "archived"))
+		const runtime = app.state.runtime?.[session.sessionId] ?? null
+		const state = runtime?.error ? "error" : (session.busy ?? runtime?.busy) ? "running" : runtime && runtime.running === false ? "stopped" : null
+		if (state) meta.append(el("span", { class: `badge state ${state}` }, state))
 
 		return el(
 			"div",
@@ -262,7 +265,9 @@ export function initSessions(app) {
 
 	function render() {
 		// A refresh must not rebuild the row under a rename input that is being typed into.
-		if (renamingId) return
+		// A refresh must not rebuild the row under a rename input that is being typed into,
+		// but the render that first shows the input still has to run.
+		if (renamingId && listEl.querySelector(".session-rename")) return
 		listEl.replaceChildren()
 		const all = groups()
 		const visible = all.filter((group) => group.sessions.length || app.state.projects.some((project) => project.path === group.path))

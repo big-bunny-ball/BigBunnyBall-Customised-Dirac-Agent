@@ -106,28 +106,47 @@ export function initChat(app) {
 	})
 
 	// ------------------------------------------------------------ scrolling
+	let stick = true
+	let lastTop = -1
+	let scrollTimer = 0
 	function scrollToEnd(force = false) {
 		forceScroll = forceScroll || force
 		if (scrollFrame) return
-		scrollFrame = requestAnimationFrame(() => {
+		const run = () => {
+			if (!scrollFrame) return
 			scrollFrame = 0
-			const nearBottom = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 160
-			if (forceScroll || nearBottom) messagesEl.scrollTop = messagesEl.scrollHeight
+			clearTimeout(scrollTimer)
+			// Follow the bottom until the reader scrolls away from it, then leave the view alone.
+			if (forceScroll || stick) {
+				messagesEl.scrollTop = messagesEl.scrollHeight
+				lastTop = messagesEl.scrollTop
+			}
 			forceScroll = false
 			if (jumpBtn) {
 				const distance = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight
 				jumpBtn.hidden = distance < 200
 			}
-		})
+		}
+		scrollFrame = requestAnimationFrame(run)
+		// A background or occluded window may not run frames, so fall back to a timer.
+		scrollTimer = setTimeout(run, 120)
 	}
 
 	// ------------------------------------------------------------ jump to latest
 	if (jumpBtn) {
 		messagesEl.addEventListener("scroll", () => {
 			const distance = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight
+			// Only a scroll the reader made may break the follow; our own scrolls and the browser's
+			// anchoring must not.
+			if (Math.abs(messagesEl.scrollTop - lastTop) > 4) {
+				if (distance > 120) stick = false
+				else if (distance < 40) stick = true
+				lastTop = messagesEl.scrollTop
+			}
 			jumpBtn.hidden = distance < 200
 		})
 		jumpBtn.addEventListener("click", () => {
+			stick = true
 			messagesEl.scrollTo({ top: messagesEl.scrollHeight, behavior: "smooth" })
 			jumpBtn.hidden = true
 		})
@@ -408,6 +427,21 @@ export function initChat(app) {
 	function update(item) {
 		const node = nodes.get(item.id)
 		if (!node) return
+		// A live stream can update many times a second. Coalesce those updates so the node is
+		// not rebuilt, and the view does not flash, on every chunk.
+		if (item.streaming || item.status === "in_progress" || item.status === "pending") {
+			const now = performance.now()
+			if (!item.force && now - (item.renderedAt ?? 0) < 90) {
+				clearTimeout(item.updateTimer)
+				item.updateTimer = setTimeout(() => {
+					item.force = true
+					update(item)
+				}, 100)
+				return
+			}
+			item.renderedAt = now
+			item.force = false
+		}
 		if (item.kind === "assistant") {
 			const body = node.querySelector(".md")
 			if (body) {
@@ -421,11 +455,32 @@ export function initChat(app) {
 			const text = node.querySelector(".text")
 			if (text) {
 				text.textContent = item.shown ?? item.text
-				scrollToEnd()
+				// An expanded block grows under the reader's eyes; scrolling to the end on every
+				// chunk would make the whole transcript jump.
+				if (node.tagName !== "DETAILS" || !node.open) scrollToEnd()
 				return
 			}
 		}
 		const fresh = render(item)
+		if (item.kind === "tool" && node.tagName === "DETAILS") {
+			// Update the card in place: replacing the whole node would reset its open state and flash.
+			const body = node.querySelector(".tool-row-body, .run-body")
+			const freshBody = fresh.querySelector(".tool-row-body, .run-body")
+			if (body && freshBody) body.replaceWith(freshBody)
+			const summary = node.querySelector("summary")
+			const freshSummary = fresh.querySelector("summary")
+			if (summary && freshSummary) {
+				const text = summary.querySelector(".tool-text, .run-line")
+				const freshText = freshSummary.querySelector(".tool-text, .run-line")
+				if (text && freshText) text.replaceChildren(...freshText.childNodes)
+				const meta = summary.querySelector(".tool-meta")
+				const freshMeta = freshSummary.querySelector(".tool-meta")
+				if (meta && freshMeta) meta.textContent = freshMeta.textContent
+			}
+			node.dataset.status = fresh.dataset.status
+			scrollToEnd()
+			return
+		}
 		node.replaceWith(fresh)
 		nodes.set(item.id, fresh)
 		scrollToEnd()
@@ -587,7 +642,7 @@ export function initChat(app) {
 		if (!text) return
 		let item = lastItem()
 		if (!item || item.kind !== kind || item.closed) {
-			item = add({ kind, text: "", shown: "", streaming: true, open: kind === "thinking" })
+			item = add({ kind, text: "", shown: "", streaming: true, open: false })
 		}
 		item.text += text
 		item.streaming = true
@@ -770,6 +825,7 @@ export function initChat(app) {
 		stopBtn.hidden = !busy
 		sendBtn.disabled = textarea.disabled
 		sendBtn.title = busy ? "Queue this message (the agent is busy)" : "Send"
+		sendBtn.textContent = busy ? "Queue" : "Send"
 		if (was && !busy && flush) flushQueue()
 	}
 
@@ -1080,6 +1136,8 @@ export function initChat(app) {
 		mountWindow()
 		addTurnDivider()
 		scrollToEnd(true)
+		// Layout can settle after the first frame (fonts, code blocks), so land on the bottom again.
+		setTimeout(() => scrollToEnd(true), 150)
 	}
 
 	function waitForQuiet(ms = 300) {

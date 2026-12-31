@@ -589,3 +589,26 @@
 .session-meta {
 	margin-top: 2px;
 }
+
+.badge.state {
+	padding: 0 5px;
+	font-family: var(--font-mono);
+	font-size: var(--fs-2xs);
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+}
+
+.badge.state.running {
+	background: var(--accent);
+	color: var(--accent-ink);
+}
+
+.badge.state.error {
+	background: var(--danger);
+	color: #ffffff;
+}
+
+.badge.state.stopped {
+	background: var(--ink-4);
+	color: var(--text-dim);
+}

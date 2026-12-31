@@ -90,6 +90,7 @@ export function listSessions({ diracDir, source, overrides = {}, inMemory = [] }
 			modelId: existing?.modelId ?? null,
 			archived: Boolean(override.archived),
 			running: Boolean(session.running),
+			busy: Boolean(session.busy),
 		})
 	}
 	return [...byId.values()].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))

@@ -274,17 +274,26 @@ function onEvent(event) {
 		case "permission_resolved":
 			app.chat.handlePermissionResolved(event)
 			break
-		case "prompt_done":
+		case "prompt_done": {
+			const runtime = (state.runtime[event.sessionId] ??= {})
+			runtime.error = false
 			app.chat.handlePromptDone(event)
+			break
+		}
 			scheduleRefresh()
 			break
-		case "prompt_error":
+		case "prompt_error": {
+			const runtime = (state.runtime[event.sessionId] ??= {})
+			runtime.error = true
 			app.chat.handlePromptError(event)
+			break
+		}
 			break
 		case "agent_exit": {
 			const runtime = (state.runtime[event.sessionId] ??= {})
 			runtime.running = false
 			runtime.busy = false
+			runtime.error = event.reason !== "restart"
 			app.chat.handleAgentExit(event)
 			app.updateStatusPill()
 			// A deliberate reload (settings or extensions) brings the session straight back.
