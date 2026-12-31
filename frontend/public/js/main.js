@@ -399,3 +399,5 @@ connectEvents(onEvent, (connected) => {
 
 app.chat.setSession(null)
 app.refreshState()
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {})

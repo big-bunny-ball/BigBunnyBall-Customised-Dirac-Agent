@@ -43,8 +43,6 @@ export function initSessions(app) {
 
 	function sessionRow(session) {
 		const meta = el("div", { class: "session-meta" }, formatRelative(session.updatedAt))
-		if (session.source === "zed") meta.append(el("span", { class: "badge zed" }, "Zed"))
-		if (session.running) meta.append(el("span", { class: "badge live" }, "live"))
 		if (session.archived) meta.append(el("span", { class: "badge archived" }, "archived"))
 
 		return el(

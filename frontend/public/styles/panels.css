@@ -580,3 +580,12 @@
 .pv-md > :first-child {
 	margin-top: 0;
 }
+
+/* Thinner session cards: no Zed or live badges, two title lines at most. */
+.session {
+	padding: 5px 10px 5px 12px;
+}
+
+.session-meta {
+	margin-top: 2px;
+}

@@ -78,7 +78,8 @@ function ownSessions() {
 }
 
 function liveSessions() {
-	return listSessions({ diracDir: LIVE_DIRAC_DIR, source: "zed" })
+	// Zed sessions are never listed: the app owns its own sessions.
+	return []
 }
 
 function snapshot() {
@@ -406,3 +407,15 @@ function shutdown() {
 }
 process.on("SIGINT", shutdown)
 process.on("SIGTERM", shutdown)
+
+if (process.env.FRONTEND_OPEN === "1") {
+	const opener = process.platform === "win32" ? "cmd" : process.platform === "darwin" ? "open" : "xdg-open"
+	const args = process.platform === "win32" ? ["/c", "start", "", `http://${HOST}:${PORT}`] : [`http://${HOST}:${PORT}`]
+	setTimeout(() => {
+		try {
+			spawn(opener, args, { detached: true, stdio: "ignore" }).unref()
+		} catch {
+			// opening a browser is best effort
+		}
+	}, 900)
+}
