@@ -181,6 +181,11 @@ export function initChat(app) {
 								: [item.text]),
 						),
 					),
+					el(
+						"div",
+						{ class: "msg-foot" },
+						el("button", { type: "button", class: "msg-btn", title: "Copy prompt", "aria-label": "Copy prompt", onclick: (event) => copyPrompt(item, event.currentTarget) }, icon("copy")),
+					),
 				)
 			case "assistant": {
 				const html = renderMarkdown(item.shown ?? item.text, { streaming: item.streaming })
@@ -607,16 +612,27 @@ export function initChat(app) {
 		return `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`
 	}
 
-	function copyResponse(item, button) {
-		navigator.clipboard?.writeText(item.text ?? "").then(
+	function copyText(text, button, title, failure) {
+		if (!navigator.clipboard?.writeText) return toast(failure, "error")
+		navigator.clipboard.writeText(text ?? "").then(
 			() => {
 				button.title = "Copied"
 				setTimeout(() => {
-					button.title = "Copy response"
+					button.title = title
 				}, 1200)
 			},
-			() => toast("Could not copy the response.", "error"),
+			() => toast(failure, "error"),
 		)
+	}
+
+	function copyResponse(item, button) {
+		copyText(item.text ?? "", button, "Copy response", "Could not copy the response.")
+	}
+
+	function copyPrompt(item, button) {
+		const parts = item.parts?.filter((part) => part.type === "text") ?? null
+		const text = parts ? parts.map((part) => part.text ?? "").join("") : (item.text ?? "")
+		copyText(text.trim(), button, "Copy prompt", "Could not copy the prompt.")
 	}
 
 	function scrollToItem(target) {
