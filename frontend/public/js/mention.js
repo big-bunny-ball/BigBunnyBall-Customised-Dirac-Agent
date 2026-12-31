@@ -121,7 +121,13 @@ export function initMention({ app, textarea, popover }) {
 			sub: skill.description ? clip(skill.description, 48) : "skill",
 			icon: "star",
 		}))
-		const all = [...commands, ...skillItems]
+		// The agent lists its skills as slash commands too, so one name can arrive from both lists.
+		const seen = new Set()
+		const all = [...commands, ...skillItems].filter((item) => {
+			if (seen.has(item.value)) return false
+			seen.add(item.value)
+			return true
+		})
 		if (!needle) return all.slice(0, 40)
 		return all.filter((item) => item.label.toLowerCase().includes(needle) || item.sub.toLowerCase().includes(needle)).slice(0, 40)
 	}
