@@ -11,6 +11,7 @@ import { emptyArt } from "./icons.js"
 
 const TURN_DIVIDER_LABEL = "Task completed"
 const WINDOW = 80
+const LOADED_WINDOW = 600
 const BAR_OPTIONS = new Set(["reasoning_effort", "model", "yolo"])
 const RING = 94.25
 
@@ -70,6 +71,7 @@ export function initChat(app) {
 	const reveal = createRevealQueue()
 	let nextId = 1
 	let renderStart = 0
+	let keepLoaded = false
 	let busy = false
 	let flushing = false
 	let queueCollapsed = false
@@ -79,6 +81,7 @@ export function initChat(app) {
 	const turnInfo = new Map()
 	const attachments = []
 	const WRITING_TOOLS = new Set(["write_to_file", "edit_file", "edit_ast"])
+	const TREE_TOOLS = new Set(["write_to_file", "edit_file", "edit_ast", "delete_file", "execute_command"])
 	const FILE_TOOLS = new Set(["read_file", "write_to_file", "edit_file", "edit_ast", "delete_file"])
 	const IMAGE_NAME = /\.(png|jpe?g|gif|webp|bmp|svg|ico|avif)$/i
 	// File banners use the file tree's themed icons, so the set has to be loaded before they render.
@@ -310,14 +313,14 @@ export function initChat(app) {
 						flag,
 						chevron,
 					)
-					if (target) {
-						const root = app.state.sessions.find((entry) => entry.sessionId === app.state.activeSessionId)?.projectPath ?? ""
-						const absolute = /^[a-zA-Z]:[\\/]/.test(target) || target.startsWith("/") ? target : `${root}/${target}`.replace(/\\/g, "/")
-						summary.addEventListener("click", (event) => {
-							event.preventDefault()
-							app.panels?.openFile?.(absolute)
-						})
-					}
+					// The path can arrive after the card is mounted (a live call starts with no title), so the
+					// handler is always attached and resolves the path on click.
+					summary.addEventListener("click", (event) => {
+						const path = toolPath(item)
+						if (!path) return
+						event.preventDefault()
+						app.panels?.openFile?.(absolutePath(path))
+					})
 					details.append(summary, body)
 				}
 				details.open = item.open === true
@@ -509,8 +512,9 @@ export function initChat(app) {
 
 	function prune() {
 		const rendered = items.length - renderStart
-		if (rendered <= WINDOW) return
-		const removeCount = rendered - WINDOW
+		const limit = keepLoaded ? LOADED_WINDOW : WINDOW
+		if (rendered <= limit) return
+		const removeCount = rendered - limit
 		for (let index = renderStart; index < renderStart + removeCount; index++) {
 			nodes.get(items[index].id)?.remove()
 			nodes.delete(items[index].id)
@@ -528,8 +532,11 @@ export function initChat(app) {
 			nodes.set(items[index].id, node)
 			fragment.append(node)
 		}
-		messagesEl.insertBefore(fragment, messagesEl.querySelector(".earlier") ?? messagesEl.firstChild)
+		// Keep the control at the very top, so scrolling up always finds it.
+		const button = messagesEl.querySelector(".earlier")
+		messagesEl.insertBefore(fragment, button?.nextSibling ?? messagesEl.firstChild)
 		renderStart = from
+		keepLoaded = true
 		ensureEarlier()
 		messagesEl.scrollTop += messagesEl.scrollHeight - before
 	}
@@ -563,6 +570,7 @@ export function initChat(app) {
 		reveal.clear()
 		planItem = null
 		renderStart = 0
+		keepLoaded = false
 		messagesEl.replaceChildren()
 		deferMount = false
 	}
@@ -650,6 +658,13 @@ export function initChat(app) {
 		return tokens.find((token) => /[./]/.test(token) && !token.endsWith(":")) ?? null
 	}
 
+	/** Resolve a tool path against the session's project. */
+	function absolutePath(target) {
+		const root = app.state.sessions.find((entry) => entry.sessionId === app.state.activeSessionId)?.projectPath ?? ""
+		const isAbsolute = /^[a-zA-Z]:/.test(target) || target.startsWith("/")
+		return isAbsolute ? target : `${root}/${target}`.split(String.fromCharCode(92)).join("/")
+	}
+
 	function toolPaths(rawInput) {
 		if (!rawInput || typeof rawInput !== "object") return []
 		const list = []
@@ -684,10 +699,14 @@ export function initChat(app) {
 
 	function upsertTool(call) {
 		upsertToolInner(call)
-		// The editor pane shows the file the agent just changed, not a stale copy.
-		if (call.status === "completed" && WRITING_TOOLS.has(call.name ?? "")) {
+		if (call.status !== "completed") return
+		const name = call.name ?? ""
+		if (WRITING_TOOLS.has(name)) {
+			// The editor pane shows the file the agent just changed, not a stale copy.
 			for (const path of toolPaths(call.rawInput)) app.panels?.refreshFile?.(path)
 		}
+		// Writes, deletes and shell commands can all change the tree, so it reloads once per burst.
+		if (TREE_TOOLS.has(name)) app.panels?.refreshTreeSoon?.()
 	}
 
 	function upsertToolInner(call) {

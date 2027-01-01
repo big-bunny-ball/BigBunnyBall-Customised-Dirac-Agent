@@ -40,17 +40,46 @@ export function initPanels(app) {
 	})
 
 	// ---------- file tree ----------
+	const expanded = new Set()
+	let treeTimer = null
+
 	async function listInto(path, container, depth) {
 		const data = await api.get(`/api/fs/list?path=${encodeURIComponent(path)}`)
 		container.replaceChildren(...data.entries.map((entry) => row(entry, depth)))
 	}
 
+	function setFolderIcon(line, name, isOpen) {
+		const current = line.children[1]
+		if (current) current.replaceWith(fileIcon(name, { dir: true, expanded: isOpen }))
+	}
+
+	/** Open a folder that is already on screen, loading its children the first time. */
+	async function expandPath(path) {
+		const line = rowsByPath.get(path)
+		const children = line?.nextElementSibling
+		if (!line || !children) return
+		if (!children.dataset.loaded) {
+			children.dataset.loaded = "1"
+			try {
+				await listInto(path, children, Number(line.dataset.depth ?? 0) + 1)
+			} catch (error) {
+				toast(error.message, "error")
+				return
+			}
+		}
+		children.hidden = false
+		line.setAttribute("aria-expanded", "true")
+		setFolderIcon(line, line.querySelector(".name")?.textContent ?? "", true)
+		expanded.add(path)
+	}
+
 	function row(entry, depth) {
 		const isDir = entry.type === "dir"
 		const chevron = el("span", { class: "chev" }, isDir ? icon("chevronRight") : null)
-		let iconNode = fileIcon(entry.name, { dir: isDir, expanded: false })
+		const iconNode = fileIcon(entry.name, { dir: isDir, expanded: false })
 		const line = el("div", { class: `tree-row ${entry.hidden ? "dim" : ""}`, role: "treeitem" }, chevron, iconNode, el("span", { class: "name" }, entry.name))
 		line.style.setProperty("--depth", String(depth))
+		line.dataset.depth = String(depth)
 		rowsByPath.set(entry.path, line)
 		const children = el("div", { class: "tree-children" })
 		const node = el("div", { class: "tree-node" }, line, children)
@@ -61,20 +90,16 @@ export function initPanels(app) {
 				openFile(entry.path)
 				return
 			}
-			if (children.dataset.loaded) {
-				children.hidden = !children.hidden
-				line.setAttribute("aria-expanded", String(!children.hidden))
-				iconNode.replaceWith((iconNode = fileIcon(entry.name, { dir: true, expanded: !children.hidden })))
+			if (!children.dataset.loaded) {
+				await expandPath(entry.path)
 				return
 			}
-			children.dataset.loaded = "1"
-			line.setAttribute("aria-expanded", "true")
-			iconNode.replaceWith((iconNode = fileIcon(entry.name, { dir: true, expanded: true })))
-			try {
-				await listInto(entry.path, children, depth + 1)
-			} catch (error) {
-				toast(error.message, "error")
-			}
+			const isOpen = children.hidden
+			children.hidden = !isOpen
+			line.setAttribute("aria-expanded", String(isOpen))
+			setFolderIcon(line, entry.name, isOpen)
+			if (isOpen) expanded.add(entry.path)
+			else expanded.delete(entry.path)
 		})
 		return node
 	}
@@ -83,26 +108,44 @@ export function initPanels(app) {
 		for (const [key, line] of rowsByPath) line.classList.toggle("active", key === path)
 	}
 
+	/** Rebuild the tree; with keepExpansion the open folders and the scroll position survive. */
+	async function reloadTree(keepExpansion) {
+		if (!rootPath) return
+		const target = rootPath
+		const open = keepExpansion ? [...expanded].sort((a, b) => a.length - b.length) : []
+		const scroll = treeEl.scrollTop
+		treeEl.replaceChildren()
+		rowsByPath.clear()
+		try {
+			await listInto(target, treeEl, 0)
+			if (rootPath !== target) return
+			for (const path of open) await expandPath(path)
+			treeEl.scrollTop = scroll
+			markActive(app.state.activeFile)
+		} catch (error) {
+			if (rootPath === target) treeEl.append(el("div", { class: "tree-error" }, error.message))
+		}
+	}
+
 	async function setRoot(path) {
 		if (!path || path === rootPath) return
 		rootPath = path
 		rootNameEl.textContent = basename(path) || path
-		treeEl.replaceChildren()
-		rowsByPath.clear()
-		try {
-			await listInto(path, treeEl, 0)
-			if (rootPath !== path) return
-			markActive(app.state.activeFile)
-		} catch (error) {
-			if (rootPath === path) treeEl.append(el("div", { class: "tree-error" }, error.message))
-		}
+		expanded.clear()
+		await reloadTree(false)
 	}
 
 	async function refreshTree() {
-		if (!rootPath) return
-		const target = rootPath
-		rootPath = null
-		await setRoot(target)
+		await reloadTree(true)
+	}
+
+	/** A turn can touch many files; coalesce them into one reload. */
+	function refreshTreeSoon() {
+		clearTimeout(treeTimer)
+		treeTimer = setTimeout(() => {
+			treeTimer = null
+			refreshTree()
+		}, 400)
 	}
 
 	// ---------- editor ----------
@@ -450,6 +493,8 @@ export function initPanels(app) {
 		closeAllFiles,
 		closeExtensions,
 		refreshFile,
+		refreshTree,
+		refreshTreeSoon,
 		getSelection,
 		loadExtensions,
 		openExtensions,
